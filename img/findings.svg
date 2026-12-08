@@ -1,0 +1,42 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" width="256" height="256">
+  <defs>
+    <linearGradient id="bg" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" style="stop-color:#1a1a2e"/>
+      <stop offset="100%" style="stop-color:#0a0a14"/>
+    </linearGradient>
+    <linearGradient id="rust" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" style="stop-color:#f74c00"/>
+      <stop offset="100%" style="stop-color:#b7410e"/>
+    </linearGradient>
+    <radialGradient id="find" cx="40%" cy="38%" r="70%">
+      <stop offset="0%" style="stop-color:#fff6d8"/>
+      <stop offset="60%" style="stop-color:#ffd35a"/>
+      <stop offset="100%" style="stop-color:#ff9a3c"/>
+    </radialGradient>
+    <clipPath id="lens"><circle cx="112" cy="110" r="54"/></clipPath>
+  </defs>
+
+  <circle cx="128" cy="128" r="120" fill="url(#bg)" stroke="url(#rust)" stroke-width="3"/>
+
+  <!-- The raw data: rows of points nobody has read closely -->
+  <g fill="#4a5a7a">
+    <circle cx="52" cy="78" r="3"/><circle cx="76" cy="62" r="3"/><circle cx="104" cy="50" r="3"/>
+    <circle cx="136" cy="48" r="3"/><circle cx="166" cy="56" r="3"/><circle cx="192" cy="72" r="3"/>
+    <circle cx="44" cy="110" r="3"/><circle cx="206" cy="104" r="3"/><circle cx="184" cy="132" r="3"/>
+    <circle cx="48" cy="142" r="3"/><circle cx="66" cy="172" r="3"/><circle cx="96" cy="190" r="3"/>
+    <circle cx="128" cy="204" r="3"/><circle cx="62" cy="200" r="3"/><circle cx="206" cy="156" r="3"/>
+  </g>
+
+  <!-- Under the lens: the same points, larger, and one that does not fit -->
+  <circle cx="112" cy="110" r="54" fill="#141428"/>
+  <g clip-path="url(#lens)" fill="#7f95c0">
+    <circle cx="74" cy="92" r="5"/><circle cx="96" cy="80" r="5"/><circle cx="124" cy="76" r="5"/>
+    <circle cx="150" cy="90" r="5"/><circle cx="70" cy="124" r="5"/><circle cx="96" cy="140" r="5"/>
+    <circle cx="128" cy="148" r="5"/><circle cx="154" cy="128" r="5"/>
+  </g>
+  <circle cx="114" cy="112" r="13" fill="url(#find)"/>
+
+  <!-- The magnifying glass -->
+  <circle cx="112" cy="110" r="54" fill="none" stroke="#d8e2f4" stroke-width="7"/>
+  <line x1="152" y1="150" x2="196" y2="194" stroke="url(#rust)" stroke-width="16" stroke-linecap="round"/>
+</svg>
