@@ -135,8 +135,13 @@ def same_signal(c: dict, k: dict, any_phase: bool = False) -> bool:
         return False
     width = max(c["duration"], k.get("duration") or 0.0, 0.1)
     if p is None:
-        # A lone dip: does it fall on a known transit or eclipse?
-        return any(near_phase(x - kt, kp, width) for x in c["times"])
+        # A lone dip: does it fall on a known transit or eclipse? A pair of
+        # stars also dims half way between, when the other star is hidden.
+        half = kp / 2 if not k["kind"].startswith("planet") else None
+        return any(
+            near_phase(x - kt, kp, width) or (half and near_phase(x - kt - half, kp, width))
+            for x in c["times"]
+        )
     for r in RATIOS:
         if abs(p / (kp * r) - 1) < 0.005:
             if any_phase:
@@ -197,8 +202,9 @@ def entry(c: dict) -> dict:
     return e
 
 
-def second_look(e: dict, ad, home: Path, levels: dict) -> None:
-    """The same star a quarter later. A real dip comes back; a fault rarely does."""
+def second_look(e: dict, ad, home: Path, levels: dict, mates: list[dict]) -> None:
+    """The same star a quarter later. A real dip comes back; a fault rarely does.
+    `mates` (the star's other entries) is not needed here."""
     data = ad.fetch(home, e["slice"], again=True)
     if data is None:
         e.update(fate="not confirmed", why="no data a quarter later")

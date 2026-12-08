@@ -139,9 +139,12 @@ def judge(name: str, ad, home: Path, n: int) -> dict:
             ledger.append(e)
     ledger += odd_ones(name, rows, related, kind)
 
+    by_slice: dict = {}
+    for e in ledger:
+        by_slice.setdefault(e["slice"], []).append(e)
     for e in ledger:
         if e["fate"] == "alive":
-            kind.second_look(e, ad, home, levels)
+            kind.second_look(e, ad, home, levels, by_slice[e["slice"]])
     for e in ledger:
         e["strength"] = strength(e, levels.get(e["kind"], 0.0))
         e["show"] = f"uv run run.py {name} --show {e['slice']}"
@@ -149,9 +152,6 @@ def judge(name: str, ad, home: Path, n: int) -> dict:
         kind.describe(e, ad)
     ledger.sort(key=lambda e: (ORDER.index(e["fate"]), -e["strength"], -(e.get("snr") or 0)))
     # Each slice's data, for the pictures in the app.
-    by_slice: dict = {}
-    for e in ledger:
-        by_slice.setdefault(e["slice"], []).append(e)
     for sid, entries in by_slice.items():
         kind.pictures(home, ad, sid, entries)
 

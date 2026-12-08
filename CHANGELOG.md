@@ -1,5 +1,13 @@
 # Changelog
 
+## Unreleased
+
+- New dataset `kepler-years`: quarters 1 to 17 joined, searched for dips that come once or
+  twice in four years (`hunt/lone.py`). The first 200 stars are done.
+- A lone dip's partner must pass the fault and known tests itself. In the first run all
+  7 pairs had a partner the search had already thrown out.
+- A lone dip half way between a known double star's eclipses counts as that double star.
+
 ## 0.4.0 (2026-12-08)
 
 findings is now general: the core knows nothing about stars.

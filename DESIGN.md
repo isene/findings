@@ -99,7 +99,9 @@ The core in `run.py` asks it these things, and assumes nothing else:
 - **Kills:** `fault(c, row, ctx)` says when the instrument made it; `same(c, k, slice)` says when
   a known finding explains it; `expected(k, row, slice)` says when a known finding is strong
   enough to be found again, which sets the trust number.
-- **Ledger:** `entry(c)`, `second_look(...)`, `describe(e, ad)` and `pictures(...)`.
+- **Ledger:** `entry(c)`, `second_look(e, ad, home, levels, mates)`, `describe(e, ad)` and
+  `pictures(...)`. `mates` are the slice's other entries after the kills, so a second look
+  can ask whether another finding on the same slice is no fault.
   `describe` gives the label, the numbers and the sketch the app shows;
   `pictures` writes `series/<id>-1.json` and lists the panels to draw.
 

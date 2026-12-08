@@ -26,9 +26,6 @@ NOISE = C.NOISE
 NOISE_ALL = C.NOISE_ALL
 GROUPS_BY = C.GROUPS_BY
 GROUPS = C.GROUPS
-# Weaker dips than the floor are kept down to this signal, only as partners
-# for the second look.
-PARTNER = 5.0
 # The most dips kept per star.
 MOST = 12
 # A planet on a long orbit passes slowly: up to 18 hours. The curve is
@@ -46,13 +43,13 @@ group = C.group
 
 
 def lone_dips(t: np.ndarray, f: np.ndarray) -> list[dict]:
-    """Every lone dip down to PARTNER, deepest first: find one, cut it out,
+    """Every lone dip down to the floor, deepest first: find one, cut it out,
     search again."""
     out: list[dict] = []
     keep = np.ones(len(t), bool)
     for _ in range(MOST):
         d = S.single(t[keep], f[keep], DURATIONS)
-        if d["snr"] < PARTNER or d["depth_ppm"] <= 0:
+        if d["snr"] < FLOOR or d["depth_ppm"] <= 0:
             break
         out.append(d)
         keep &= np.abs(t - d["t0"]) >= d["duration"]
@@ -116,19 +113,8 @@ def look(data: dict) -> dict:
 
 
 def candidates(row: dict) -> list[dict]:
-    """The dips above the floor, each with the star's other dips for the
-    second look."""
-    dips = row["dips"]
-    out = []
-    for i, d in enumerate(dips):
-        if d["snr"] >= FLOOR:
-            others = [
-                {k: o[k] for k in ("t0", "duration", "depth_ppm", "snr")}
-                for j, o in enumerate(dips)
-                if j != i
-            ]
-            out.append(dict(d, kind="single", period=None, others=others))
-    return out
+    """The dips above the floor (older runs kept weaker ones too)."""
+    return [dict(d, kind="single", period=None) for d in row["dips"] if d["snr"] >= FLOOR]
 
 
 def noise(row: dict) -> dict:
@@ -155,20 +141,19 @@ def expected(k: dict, row: dict, slice_id) -> tuple[str, float] | None:
     return "single", C.expected_snr(k, row, 1)
 
 
-def entry(c: dict) -> dict:
-    e = C.entry(c)
-    e["others"] = c.get("others", [])
-    return e
+entry = C.entry
 
 
-def second_look(e: dict, ad, home: Path, levels: dict) -> None:
-    """Another dip on the same star, as long and about as deep: the same thing
-    passing again, or a fault that repeats."""
-    others = e.pop("others", [])
+def second_look(e: dict, ad, home: Path, levels: dict, mates: list[dict]) -> None:
+    """Another dip on the same star, as long and about as deep, that is no
+    fault and no known finding either: the same thing passing again."""
     like = [
         o
-        for o in others
-        if o["duration"] == e["duration"]
+        for o in mates
+        if o is not e
+        and o.get("t0")
+        and o["fate"] not in ("fault", "known")
+        and o["duration"] == e["duration"]
         and 0.5 < o["depth_ppm"] / e["depth_ppm"] < 2
         and abs(o["t0"] - e["t0"]) > 1
     ]
@@ -183,7 +168,6 @@ def second_look(e: dict, ad, home: Path, levels: dict) -> None:
 
 
 def describe(e: dict, ad) -> None:
-    e.pop("others", None)
     C.describe(e, ad)
     if e.get("partner"):
         e["numbers"].append(f"a second dip {abs(e['partner'] - e['t0']):.1f} days away")
