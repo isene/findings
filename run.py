@@ -77,7 +77,7 @@ def search_all(name: str, ad, home: Path, n: int) -> None:
     out = home / "searched.jsonl"
     done = set()
     if out.exists():
-        done = {json.loads(ln)["slice"] for ln in out.open()}
+        done = {json.loads(ln)["slice"] for ln in out.read_text().splitlines()}
     todo = [s for s in stars if s["kic"] not in done]
     began = time.time()
     with out.open("a") as fh:
@@ -108,7 +108,7 @@ def search_all(name: str, ad, home: Path, n: int) -> None:
 def judge(name: str, ad, home: Path, n: int) -> dict:
     """Kill what can be killed, look again at the rest, write the ledger."""
     stars = {s["kic"]: s for s in ad.slices(home, n)}
-    rows = [json.loads(ln) for ln in (home / "searched.jsonl").open()]
+    rows = [json.loads(ln) for ln in (home / "searched.jsonl").read_text().splitlines()]
     rows = [r for r in rows if r["slice"] in stars and not r.get("missing")]
     catalogue = ad.known(home)
     near = K.neighbours([stars[r["slice"]] for r in rows], catalogue)

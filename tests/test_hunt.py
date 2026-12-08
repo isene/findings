@@ -170,7 +170,7 @@ def test_judge_finds_the_known_planet_again(tmp_path):
     run.search_all("fake", ad, tmp_path, 3)
     trust = run.judge("fake", ad, tmp_path, 3)
     assert trust["findable"] == 1 and trust["found_again"] == 1
-    ledger = [json.loads(ln) for ln in (tmp_path / "ledger.jsonl").open()]
+    ledger = [json.loads(ln) for ln in (tmp_path / "ledger.jsonl").read_text().splitlines()]
     fates = {(e["slice"], e["kind"]): e["fate"] for e in ledger}
     assert fates[(1, "transit")] == "known"
     assert fates[(3, "transit")] == "seen again"
