@@ -635,7 +635,8 @@ fn trust_line(d: &Dataset) -> String {
             style::rgb(&share, Some(rgb), None, "b")
         ));
         if let Some(n) = f(t, "slices") {
-            parts.push(format!("{n:.0} slices"));
+            let word = Some(s(t, "word")).filter(|w| !w.is_empty()).unwrap_or("slice");
+            parts.push(format!("{n:.0} {word}s"));
         }
     } else if parts.is_empty() {
         parts.push("not judged yet".into());
@@ -938,8 +939,9 @@ fn trust_text(d: &Dataset) -> String {
         }
     }
     o.push_str(&format!(
-        "\n{} slices searched, {} with no data. Judged {}.",
+        "\n{} {}s searched, {} with no data. Judged {}.",
         f(t, "slices").unwrap_or(0.0),
+        Some(s(t, "word")).filter(|w| !w.is_empty()).unwrap_or("slice"),
         f(t, "missing").unwrap_or(0.0),
         s(t, "judged").get(..16).unwrap_or("").replace('T', " ") + " UTC"
     ));

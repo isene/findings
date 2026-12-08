@@ -167,6 +167,7 @@ def judge(name: str, ad, home: Path, n: int) -> dict:
     trust = {
         "dataset": name,
         "slices": len(rows),
+        "word": ad.WORD,
         "missing": len(slices) - len(rows),
         "findable": len(findable),
         "too_faint": too_faint,

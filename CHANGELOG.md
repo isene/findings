@@ -10,6 +10,7 @@ findings is now general: the core knows nothing about stars.
 - The card gets a `verdict` section with notes for Claude's verdict.
 - `--slices` replaces `--stars`. Pictures read `series/` instead of `curves/`.
 - A test runs the core on made-up counts per town.
+- The top bar and the trust page count stars, not "slices": the adapter names the word.
 
 Run 3 gives the same 672 entries and the same trust (48 of 79) as before.
 
