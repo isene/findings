@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import sys
+import types
 from pathlib import Path
 
 import numpy as np
@@ -11,11 +12,21 @@ import numpy as np
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 import run
+from hunt import curve as C
 from hunt import kill as K
 from hunt import search as S
 from hunt.power import on_battery
+from hunt.sky import neighbours
 
 CADENCE = 29.4 / 60 / 24
+
+
+def known(c, near, star=None):
+    return next((k for k in near if C.same(c, k, star)), None)
+
+
+def fault(c, flags, gaps, busy, band=()):
+    return C.fault(c, {"flags": flags, "gaps": gaps, "band": band}, {"busy": busy})
 
 
 def curve(seed: int = 0, noise: float = 300e-6, days: float = 90.0):
@@ -65,39 +76,39 @@ def test_period_grid_covers_long_periods_finely():
 
 
 def test_known_matches_harmonics_and_second_eclipse():
-    k = {"id": "K1", "kic": 1, "kind": "planet", "period": 4.0, "t0": 100.0, "duration": 0.1}
+    k = {"id": "K1", "slice": 1, "kind": "planet", "period": 4.0, "t0": 100.0, "duration": 0.1}
     same = {"period": 4.0, "t0": 140.02, "duration": 0.1, "times": [140.02]}
     half = {"period": 2.0, "t0": 142.0, "duration": 0.1, "times": [142.0]}
     double = {"period": 8.0, "t0": 104.0, "duration": 0.1, "times": [104.0]}
     other = {"period": 5.3, "t0": 101.0, "duration": 0.1, "times": [101.0]}
     second = {"period": 4.0, "t0": 102.0, "duration": 0.1, "times": [102.0]}
     lone = {"period": None, "t0": 120.0, "duration": 0.2, "times": [120.0]}
-    assert K.known(same, [k]) is k
-    assert K.known(half, [k]) is k
-    assert K.known(double, [k]) is k
-    assert K.known(other, [k]) is None
-    assert K.known(second, [k]) is k
-    assert K.known(lone, [k]) is k
+    assert known(same, [k]) is k
+    assert known(half, [k]) is k
+    assert known(double, [k]) is k
+    assert known(other, [k]) is None
+    assert known(second, [k]) is k
+    assert known(lone, [k]) is k
 
 
 def test_a_second_eclipse_anywhere_matches_only_on_the_same_star():
     """A pair of stars on an oval orbit has its second eclipse off the half
     way point. On the same star the period is enough; a neighbour needs the phase."""
-    eb = {"id": "EB 1", "kic": 1, "kind": "double star", "period": 4.0, "t0": 100.0}
+    eb = {"id": "EB 1", "slice": 1, "kind": "double star", "period": 4.0, "t0": 100.0}
     off = {"period": 4.0, "t0": 101.3, "duration": 0.1, "times": [101.3]}
-    assert K.known(off, [eb], star=1) is eb
-    assert K.known(off, [eb], star=2) is None
+    assert known(off, [eb], star=1) is eb
+    assert known(off, [eb], star=2) is None
 
 
 def test_fault_kills_flagged_edge_and_crowded_dips():
     gaps = [[-1e9, 500.0], [530.0, 532.0], [590.0, 1e9]]
     c = {"times": [510.0, 520.0], "duration": 0.1}
-    assert K.fault(c, [510.1, 520.2], gaps, set()) is not None
-    assert K.fault({"times": [530.3 - 0.4], "duration": 0.1}, [], gaps, set()) is not None
-    assert K.fault({"times": [532.2], "duration": 0.1}, [], gaps, set()) is not None
-    busy = K.busy_slots([[515.0]] * 5 + [[560.0]])
-    assert K.fault({"times": [515.1], "duration": 0.1}, [], gaps, busy) is not None
-    assert K.fault({"times": [560.0, 570.0], "duration": 0.1}, [], gaps, busy) is None
+    assert fault(c, [510.1, 520.2], gaps, set()) is not None
+    assert fault({"times": [530.3 - 0.4], "duration": 0.1}, [], gaps, set()) is not None
+    assert fault({"times": [532.2], "duration": 0.1}, [], gaps, set()) is not None
+    busy = C.busy_slots([[515.0]] * 5 + [[560.0]])
+    assert fault({"times": [515.1], "duration": 0.1}, [], gaps, busy) is not None
+    assert fault({"times": [560.0, 570.0], "duration": 0.1}, [], gaps, busy) is None
 
 
 def test_chance_counts_upside_down_curves():
@@ -106,13 +117,13 @@ def test_chance_counts_upside_down_curves():
 
 
 def test_neighbours_within_two_arcminutes():
-    stars = [{"kic": 1, "ra": 290.0, "dec": 44.0}]
+    stars = [{"id": 1, "ra": 290.0, "dec": 44.0}]
     cat = [
-        {"id": "a", "kic": 1, "ra": 290.0, "dec": 44.0},
-        {"id": "b", "kic": 2, "ra": 290.0, "dec": 44.02},
-        {"id": "c", "kic": 3, "ra": 290.0, "dec": 44.2},
+        {"id": "a", "slice": 1, "ra": 290.0, "dec": 44.0},
+        {"id": "b", "slice": 2, "ra": 290.0, "dec": 44.02},
+        {"id": "c", "slice": 3, "ra": 290.0, "dec": 44.2},
     ]
-    assert [k["id"] for k in K.neighbours(stars, cat)[1]] == ["a", "b"]
+    assert [k["id"] for k in neighbours(stars, cat)[1]] == ["a", "b"]
 
 
 def test_battery_gate(tmp_path):
@@ -135,7 +146,7 @@ def test_expected_dips_skips_gaps():
     k = {"period": 10.0, "t0": 505.0}
     gp = [[-1e9, 500.0], [520.0, 530.0], [590.0, 1e9]]
     # Dips at 505, 515, ... 585; the one at 525 falls in the gap.
-    assert run.expected_dips(k, gp) == 8
+    assert C.expected_dips(k, gp) == 8
 
 
 def test_judge_finds_the_known_planet_again(tmp_path):
@@ -143,6 +154,8 @@ def test_judge_finds_the_known_planet_again(tmp_path):
     one star with an unknown planet, through a fake adapter."""
 
     class Fake:
+        KIND, WORD, NAME = "curve", "star", "KIC {}"
+
         def __init__(self):
             self.curves = {}
             planets = {1: (3.7, 501.2, 0.12), 3: (5.1, 502.0, 0.15)}
@@ -155,13 +168,13 @@ def test_judge_finds_the_known_planet_again(tmp_path):
                     self.curves[(kic, q)] = {"time": t, "flux": f, "flags": []}
 
         def slices(self, home, n=1000):
-            return [{"kic": k, "ra": None, "dec": None} for k in (1, 2, 3)][:n]
+            return [{"id": k, "ra": None, "dec": None} for k in (1, 2, 3)][:n]
 
         def known(self, home):
             return [
                 {
                     "id": "K1.01",
-                    "kic": 1,
+                    "slice": 1,
                     "kind": "planet",
                     "period": 3.7,
                     "t0": 501.2,
@@ -172,8 +185,11 @@ def test_judge_finds_the_known_planet_again(tmp_path):
                 }
             ]
 
-        def fetch(self, home, kic, quarter=5):
-            return self.curves[(kic, quarter)]
+        def related(self, stars, cat):
+            return neighbours(stars, cat)
+
+        def fetch(self, home, kic, again=False):
+            return self.curves[(kic, 6 if again else 5)]
 
     ad = Fake()
     run.search_all("fake", ad, tmp_path, 3)
@@ -185,9 +201,12 @@ def test_judge_finds_the_known_planet_again(tmp_path):
     assert fates[(3, "transit")] == "seen again"
     assert ledger[0]["slice"] == 3
     # The curves the app draws: every star with a candidate, and the second look.
-    q5 = json.loads((tmp_path / "curves" / "1-q5.json").read_text())
-    assert q5["quarter"] == 5 and min(v for v in q5["ppm"] if v is not None) < -2000
-    assert (tmp_path / "curves" / "3-q6.json").exists()
+    one = json.loads((tmp_path / "series" / "1-1.json").read_text())
+    assert min(v for v in one["y"] if v is not None) < -2000
+    assert (tmp_path / "series" / "3-2.json").exists()
+    # The new planet gets three pictures: the quarter, the quarter after, the fold.
+    assert [len(e["panels"]) for e in ledger if e["slice"] == 3 and e["kind"] == "transit"] == [3]
+    assert ledger[0]["where"] == "KIC 3"
 
 
 def test_deep_planet_does_not_make_its_star_look_noisy():
@@ -223,8 +242,8 @@ def test_a_curve_that_is_all_dip_does_not_crash():
 def test_rolling_band_kills_only_dips_that_sit_on_it():
     gaps = [[-1e9, 500.0], [590.0, 1e9]]
     c = {"times": [510.0, 520.0, 530.0], "duration": 0.1}
-    assert K.fault(c, [], gaps, set(), band=[510.01, 520.02, 530.0]) is not None
-    assert K.fault(c, [], gaps, set(), band=[510.2, 520.3, 545.0]) is None
+    assert fault(c, [], gaps, set(), band=[510.01, 520.02, 530.0]) is not None
+    assert fault(c, [], gaps, set(), band=[510.2, 520.3, 545.0]) is None
 
 
 def test_a_short_flare_does_not_look_like_chance():
@@ -276,3 +295,64 @@ def test_a_curve_with_no_spread_finds_nothing():
     t, f = curve()
     f[: len(f) * 2 // 3] = 1.0
     assert S.single(t, f)["snr"] == 0.0
+
+
+def test_the_core_runs_any_kind_of_data(tmp_path, monkeypatch):
+    """A made-up kind: each slice is a town's daily counts, and a finding is one
+    day far above the rest. Nothing in run.py or kill.py may assume curves."""
+    kind = types.ModuleType("hunt.spike")
+    kind.KINDS = {"spike": "one day far above the rest"}
+    kind.NOISE, kind.NOISE_ALL = "turned around", "turned-around counts"
+    kind.GROUPS_BY, kind.GROUPS = "size", ["all"]
+
+    def look(data):
+        v = np.array(data["counts"], float)
+        z = (v - v.mean()) / v.std()
+        i = int(z.argmax())
+        return {"best": {"day": i, "snr": float(z[i])}, "low": float(-z.min()), "mean": v.mean()}
+
+    def second_look(e, ad, home, levels):
+        e.update(fate="seen again", why="in the other register too")
+        e["tests"]["second"] = e["why"]
+
+    kind.look = look
+    kind.candidates = lambda r: [dict(r["best"], kind="spike")] if r["best"]["snr"] >= 4 else []
+    kind.noise = lambda r: {"spike": r["low"]}
+    kind.features = lambda r: {"mean": r["mean"]}
+    kind.prepare = lambda rows: {}
+    kind.fault = lambda c, r, ctx: None
+    kind.same = lambda c, k, sid: k["slice"] == sid and k["day"] == c["day"]
+    kind.expected = lambda k, r, sid: ("spike", 99.0) if k["slice"] == sid else None
+    kind.group = lambda k: "all"
+    kind.entry = lambda c: {"kind": c["kind"], "snr": c["snr"], "day": c["day"]}
+    kind.second_look = second_look
+    kind.describe = lambda e, ad: e.update(label=f"day {e.get('day')}", numbers=[])
+    kind.pictures = lambda home, ad, sid, entries: None
+    monkeypatch.setitem(sys.modules, "hunt.spike", kind)
+
+    class Towns:
+        KIND, WORD, NAME = "spike", "town", "town {}"
+        cat = [{"id": "outbreak 1", "slice": 1, "kind": "outbreak", "day": 10}]
+
+        def slices(self, home, n):
+            return [{"id": i} for i in range(1, 6)][:n]
+
+        def fetch(self, home, sid, again=False):
+            v = np.random.default_rng(sid).normal(100, 3, 60)
+            v[{1: 10, 2: 20}.get(sid, 0)] += 60 if sid in (1, 2) else 0
+            return {"counts": v.tolist()}
+
+        def known(self, home):
+            return self.cat
+
+        def related(self, slices, cat):
+            return {s["id"]: [k for k in cat if k["slice"] == s["id"]] for s in slices}
+
+    ad = Towns()
+    run.search_all("towns", ad, tmp_path, 5)
+    trust = run.judge("towns", ad, tmp_path, 5)
+    assert trust["found_again"] == 1 and trust["findable"] == 1
+    ledger = [json.loads(ln) for ln in (tmp_path / "ledger.jsonl").read_text().splitlines()]
+    fates = {e["slice"]: e["fate"] for e in ledger}
+    assert fates == {1: "known", 2: "seen again"}
+    assert ledger[0]["where"] == "town 2" and ledger[0]["label"] == "day 20"

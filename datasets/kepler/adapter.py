@@ -1,7 +1,7 @@
 """Kepler: list the stars, fetch one star's curve, fetch the known findings.
 
-The three calls every adapter has. Everything is cached under the data folder,
-so a second run fetches nothing it already has.
+The calls every adapter has: slices, fetch, known and related. Everything is
+cached under the data folder, so a second run fetches nothing it already has.
 """
 
 from __future__ import annotations
@@ -16,6 +16,13 @@ from pathlib import Path
 
 import numpy as np
 
+from hunt.sky import neighbours
+
+# The shape of the data: brightness over time, searched by hunt/curve.py.
+KIND = "curve"
+# What one slice is, and how to name one.
+WORD = "star"
+NAME = "KIC {}"
 UA = "findings/0.1 (+https://github.com/isene/findings)"
 TAP = "https://exoplanetarchive.ipac.caltech.edu/TAP/sync?format=csv&query="
 KOI_URL = TAP + (
@@ -86,7 +93,7 @@ def known(home: Path) -> list[dict]:
         out.append(
             {
                 "id": r["kepoi_name"],
-                "kic": int(r["kepid"]),
+                "slice": int(r["kepid"]),
                 "kind": {
                     "CONFIRMED": "planet",
                     "CANDIDATE": "planet candidate",
@@ -109,7 +116,7 @@ def known(home: Path) -> list[dict]:
         ebs.append(
             {
                 "id": f"EB {f[0]}",
-                "kic": int(f[0]),
+                "slice": int(f[0]),
                 "kind": "double star",
                 "period": period,
                 # The catalogue counts days from BJD 2400000.
@@ -148,8 +155,8 @@ def slices(home: Path, n: int = 1000, seed: int = 1) -> list[dict]:
     path = home / "stars.csv"
     if not path.exists():
         kois = known(home)
-        planets = sorted({k["kic"] for k in kois if k["kind"].startswith("planet")})
-        flagged = {k["kic"] for k in kois if k["id"].startswith("K")}
+        planets = sorted({k["slice"] for k in kois if k["kind"].startswith("planet")})
+        flagged = {k["slice"] for k in kois if k["id"].startswith("K")}
         fps = sorted(flagged - set(planets))
         table = cached(home / "known" / "stars.csv", STARS_URL)
         sky = {}
@@ -172,7 +179,7 @@ def slices(home: Path, n: int = 1000, seed: int = 1) -> list[dict]:
                 ra, dec, mag = sky.get(k, (None, None, None))
                 f.write(f"{k},{ra or ''},{dec or ''},{mag or ''}\n")
     return [
-        {"kic": int(r["kic"]), "ra": num(r["ra"]), "dec": num(r["dec"])}
+        {"id": int(r["kic"]), "ra": num(r["ra"]), "dec": num(r["dec"])}
         for r in csv.DictReader(path.open())
     ][:n]
 
@@ -189,11 +196,18 @@ EVENTS = CUT | 16 | 64 | 4096
 BAND = 1024 | 131072 | 262144
 
 
-def fetch(home: Path, kic: int, quarter: int = 5) -> dict | None:
+def related(stars: list[dict], catalogue: list[dict]) -> dict:
+    """The known findings on each star and on stars within two arcminutes,
+    whose light can leak in."""
+    return neighbours(stars, catalogue)
+
+
+def fetch(home: Path, kic: int, again: bool = False) -> dict | None:
     """One star's brightness for one quarter, cleaned: times, brightness
     divided by its median, the times of spacecraft events, and the times
-    of points flagged as doubtful. None when Kepler
-    did not watch the star that quarter."""
+    of points flagged as doubtful. `again` gives the quarter after, for the
+    second look. None when Kepler did not watch the star that quarter."""
+    quarter = 6 if again else 5
     k9 = f"{kic:09d}"
     url = CURVE_URL.format(kic4=k9[:4], kic9=k9, stamp=STAMPS[quarter])
     path = cached(home / "cache" / f"q{quarter}" / f"{k9}.fits", url)
@@ -213,6 +227,7 @@ def fetch(home: Path, kic: int, quarter: int = 5) -> dict | None:
     events = np.unique(np.round(t[seen & ((q & EVENTS) != 0)], 2))
     band = np.unique(np.round(t[good & ((q & BAND) != 0)], 3))
     return {
+        "label": f"Quarter {quarter}" + (", three months later" if again else ""),
         "time": t[good],
         "flux": f[good] / np.median(f[good]),
         "flags": [float(x) for x in events],
