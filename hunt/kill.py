@@ -60,9 +60,11 @@ def busy_slots(all_times: list[list[float]], share: float = 0.01) -> set[int]:
     return {s for s, n in c.items() if n >= need}
 
 
-def same_signal(cand: dict, k: dict) -> bool:
+def same_signal(cand: dict, k: dict, any_phase: bool = False) -> bool:
     """True when the candidate repeats at a known period (or a simple ratio of
-    it) and dips at the known times, or half way between (a second eclipse)."""
+    it) and dips at the known times, or half way between (a second eclipse).
+    With `any_phase` the period alone is enough: on the same star, a pair of
+    stars on an oval orbit has its second eclipse anywhere in between."""
     p, kp, kt = cand.get("period"), k.get("period"), k.get("t0")
     if kp is None or kt is None or kp <= 0:
         return False
@@ -72,6 +74,8 @@ def same_signal(cand: dict, k: dict) -> bool:
         return any(near_phase(x - kt, kp, width) for x in cand["times"])
     for r in RATIOS:
         if abs(p / (kp * r) - 1) < 0.005:
+            if any_phase:
+                return True
             base = min(p, kp)
             return near_phase(cand["t0"] - kt, base, width) or (
                 r == 1.0 and near_phase(cand["t0"] - kt - kp / 2, kp, width)
@@ -84,11 +88,11 @@ def near_phase(dt: float, period: float, width: float) -> bool:
     return min(ph, period - ph) < width
 
 
-def known(cand: dict, near: list[dict]) -> dict | None:
+def known(cand: dict, near: list[dict], star: int | None = None) -> dict | None:
     """The known finding that explains the candidate: on the same star first,
     then on a neighbour within two arcminutes, whose light can leak in."""
     for k in near:
-        if same_signal(cand, k):
+        if same_signal(cand, k, any_phase=k.get("kic") == star):
             return k
     return None
 

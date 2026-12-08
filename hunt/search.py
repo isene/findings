@@ -36,6 +36,25 @@ def scatter(f: np.ndarray) -> float:
     return float(1.4826 * np.median(np.abs(f - np.median(f))))
 
 
+def red(t: np.ndarray, f: np.ndarray, d: float, s: float) -> float:
+    """How much more the curve wanders over `d` days than plain noise would:
+    1 for plain noise, more for a star whose spots or pulses survive the
+    flattening. A signal's strength is divided by it, so a wobbling star
+    neither makes nor fakes a dip (Pont et al. 2006)."""
+    if s <= 0 or len(t) < 100:
+        return 1.0
+    cadence = float(np.median(np.diff(t)))
+    c = np.concatenate([[0.0], np.cumsum(f - np.median(f))])
+    lo = np.searchsorted(t, t - d / 2)
+    hi = np.searchsorted(t, t + d / 2)
+    n = hi - lo
+    full = n >= 0.7 * d / cadence
+    if full.sum() < 50:
+        return 1.0
+    z = (c[hi] - c[lo])[full] / np.sqrt(n[full]) / s
+    return max(1.0, float(1.4826 * np.median(np.abs(z - np.median(z)))))
+
+
 def periods(span: float, pmin: float = 0.5, pmax: float | None = None) -> np.ndarray:
     """Trial periods, spaced so a transit drifts at most half the shortest
     duration across the whole span. Short and long periods are covered alike."""
@@ -64,6 +83,7 @@ def transits(t: np.ndarray, f: np.ndarray, most: int = 3) -> list[dict]:
         s = scatter(ff)
         if s <= 0:
             break
+        beta = {d: red(tt, ff, d, s) for d in DURATIONS}
         b = BoxLeastSquares(tt, ff, dy=np.full_like(ff, s))
         r = b.power(grid, DURATIONS, objective="likelihood", oversample=5)
         i = int(np.argmax(r.power))
@@ -76,7 +96,7 @@ def transits(t: np.ndarray, f: np.ndarray, most: int = 3) -> list[dict]:
             "t0": float(r.transit_time[i]),
             "duration": float(r.duration[i]),
             "depth_ppm": float(r.depth[i] * 1e6),
-            "snr": float(r.power[i]),
+            "snr": float(r.power[i] / beta[min(DURATIONS, key=lambda d: abs(d - r.duration[i]))]),
         }
         sig["times"] = transit_times(sig, tt)
         if sig["snr"] < FLOOR or sig["depth_ppm"] <= 0:
@@ -131,7 +151,7 @@ def single(t: np.ndarray, f: np.ndarray) -> dict:
         if not np.any(full):
             continue
         depth = np.where(full, (c[hi] - c[lo]) / np.maximum(n, 1), 0.0)
-        snr = depth * np.sqrt(np.maximum(n, 1)) / s
+        snr = depth * np.sqrt(np.maximum(n, 1)) / s / red(t, f, d, s)
         i = int(np.argmax(snr))
         if snr[i] > best["snr"]:
             best = {
@@ -216,4 +236,7 @@ def search(t: np.ndarray, f: np.ndarray) -> dict:
         "chance_single": single(tr, up)["snr"],
         # A star in a close double can be all dip; then describe the whole curve.
         "features": features(f[rest] if rest.sum() >= 100 else f),
+        # For the judge: how strong a known planet should look in this curve.
+        "cadence": float(np.median(np.diff(t))) if len(t) > 1 else 0.0,
+        "red": red(t[rest], f[rest], 0.1, scatter(f[rest])) if rest.sum() >= 100 else 1.0,
     }

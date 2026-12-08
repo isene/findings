@@ -621,7 +621,7 @@ fn trust_line(d: &Dataset) -> String {
         let share = if all > 0.0 { format!("{:.0}%", 100.0 * found / all) } else { "—".into() };
         let rgb = if all > 0.0 && found / all >= 0.5 { (120, 220, 120) } else { (240, 190, 80) };
         parts.push(format!(
-            "found again {} ({found:.0} of {all:.0} known)",
+            "found again {} ({found:.0} of {all:.0} findable)",
             style::rgb(&share, Some(rgb), None, "b")
         ));
         if let Some(n) = f(t, "slices") {
@@ -915,6 +915,9 @@ fn trust_text(d: &Dataset) -> String {
         f(t, "found_again").unwrap_or(0.0),
         f(t, "findable").unwrap_or(0.0)
     ));
+    if let Some(n) = f(t, "too_faint").filter(|n| *n > 0.0) {
+        o.push_str(&format!("{n:.0} more known planets are too faint in this slice to beat chance.\n\n"));
+    }
     if let Some(c) = t.get("chance_snr") {
         o.push_str(&format!(
             "Chance alone, from the upside-down curves, reaches a signal of\n  {:.1} for repeating dips and {:.1} for lone dips.\n\n",

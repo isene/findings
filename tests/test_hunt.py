@@ -80,6 +80,15 @@ def test_known_matches_harmonics_and_second_eclipse():
     assert K.known(lone, [k]) is k
 
 
+def test_a_second_eclipse_anywhere_matches_only_on_the_same_star():
+    """A pair of stars on an oval orbit has its second eclipse off the half
+    way point. On the same star the period is enough; a neighbour needs the phase."""
+    eb = {"id": "EB 1", "kic": 1, "kind": "double star", "period": 4.0, "t0": 100.0}
+    off = {"period": 4.0, "t0": 101.3, "duration": 0.1, "times": [101.3]}
+    assert K.known(off, [eb], star=1) is eb
+    assert K.known(off, [eb], star=2) is None
+
+
 def test_fault_kills_flagged_edge_and_crowded_dips():
     gaps = [[-1e9, 500.0], [530.0, 532.0], [590.0, 1e9]]
     c = {"times": [510.0, 520.0], "duration": 0.1}
@@ -226,3 +235,15 @@ def test_a_short_flare_does_not_look_like_chance():
     r = S.search(t, S.flatten(t, f))
     assert r["chance_single"] < 10
     assert r["chance_transit"] < 10
+
+
+def test_a_wobbling_star_does_not_make_strong_dips():
+    """Plain noise has a red-noise factor near 1. A star that wobbles over
+    hours gets a bigger one, so its wobbles do not count as strong dips."""
+    t, f = curve(seed=3)
+    s = S.scatter(f)
+    assert S.red(t, f, 0.1, s) < 1.2
+    wobble = f + 600e-6 * np.sin(2 * np.pi * t / 0.7)
+    flat = S.flatten(t, wobble)
+    assert S.red(t, flat, 0.1, S.scatter(flat)) > 2
+    assert S.single(t, flat)["snr"] < S.FLOOR * 2

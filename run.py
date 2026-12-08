@@ -129,13 +129,21 @@ def judge(name: str, ad, home: Path, n: int) -> dict:
     ledger: list[dict] = []
     findable: dict[str, dict] = {}
     found_again: set[str] = set()
+    too_faint = 0
     for r in rows:
         kic = r["slice"]
         mine = near[kic]
         for k in mine:
             planet = k["kic"] == kic and k["kind"].startswith("planet") and k.get("period")
-            if planet and expected_dips(k, r["gaps"]) >= 3:
+            dips = expected_dips(k, r["gaps"]) if planet else 0
+            if dips < 3:
+                continue
+            # Findable: strong enough in this slice to beat chance, as a new
+            # finding must. The rest are counted, not held against the search.
+            if expected_snr(k, r, dips) >= level_t:
                 findable[k["id"]] = k
+            else:
+                too_faint += 1
         cands = [dict(s, kind="transit") for s in r["transits"] if s["snr"] >= S.FLOOR]
         if r["single"]["snr"] >= S.FLOOR:
             cands.append(dict(r["single"], kind="single", period=None))
@@ -174,6 +182,7 @@ def judge(name: str, ad, home: Path, n: int) -> dict:
         "slices": len(rows),
         "missing": len(stars) - len(rows),
         "findable": len(findable),
+        "too_faint": too_faint,
         "found_again": len(found_again),
         "share": round(len(found_again) / len(findable), 3) if findable else None,
         "by_depth": by_depth(findable, found_again),
@@ -218,6 +227,17 @@ def expected_dips(k: dict, gp: list) -> int:
     return sum(not any(a < t0 + m * p < b for a, b in holes) for m in range(n0, n1 + 1))
 
 
+def expected_snr(k: dict, r: dict, dips: int) -> float:
+    """How strong a known planet should look in this slice: its depth against
+    the star's spread, over all the points inside its dips."""
+    s = (r.get("features") or {}).get("scatter_ppm") or 0.0
+    cadence = r.get("cadence") or 0.0
+    if s <= 0 or cadence <= 0 or not k.get("depth_ppm") or not k.get("duration"):
+        return 0.0
+    n = dips * k["duration"] / cadence
+    return k["depth_ppm"] / s * float(np.sqrt(n)) / r.get("red", 1.0)
+
+
 def judge_one(c: dict, r: dict, mine: list, busy: set, noise: list) -> dict:
     tests: dict[str, str] = {}
     e = {k: c.get(k) for k in ("kind", "period", "t0", "duration", "depth_ppm", "snr", "curve")}
@@ -228,7 +248,7 @@ def judge_one(c: dict, r: dict, mine: list, busy: set, noise: list) -> dict:
     if why:
         e.update(fate="fault", why=why, tests=tests)
         return e
-    k = K.known(c, mine)
+    k = K.known(c, mine, r["slice"])
     if k:
         where = "same star" if k["kic"] == r["slice"] else f"neighbour KIC {k['kic']}"
         tests["known"] = f"{k['id']} ({k['kind']}, {where})"
@@ -267,7 +287,9 @@ def second_look(e: dict, ad, home: Path, level_t: float, level_s: float) -> None
     t = curve["time"]
     f = S.flatten(t, curve["flux"])
     s = S.scatter(f)
-    if e["kind"] == "transit":
+    if not s > 0:
+        e.update(fate="not confirmed", why="no usable data a quarter later")
+    elif e["kind"] == "transit":
         m = S.in_transit(t, e, widen=0.5)
         if m.sum() < 3:
             e.update(fate="not confirmed", why="no dip due where there is data a quarter later")

@@ -1,5 +1,16 @@
 # Changelog
 
+## Unreleased
+
+Fixes from the second Kepler run, which found 17 of 378 known planets again:
+- A star that wobbles over hours no longer looks like strong dips: each signal is
+  divided by how much more the curve wanders than plain noise (red noise).
+  One such star had set the chance bar for all 1,000.
+- A second signal at the period of a known pair of stars, on the same star, is that
+  pair's other eclipse, wherever it falls. All five "seen again" were such eclipses.
+- Findable planets are those strong enough in the quarter to beat chance; the rest
+  are counted as too faint.
+
 ## 0.2.0 (2026-12-08)
 
 The days in pictures, where the terminal shows images (through glow):
