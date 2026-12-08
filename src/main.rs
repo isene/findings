@@ -51,6 +51,58 @@ struct App {
     sel: usize,
     top: usize,
     status: Option<(String, (u8, u8, u8))>,
+    /// The picture painter, when the terminal shows real pixels.
+    pixels: Option<glow::Display>,
+    pixels_tried: bool,
+    /// What the pictures on screen show, so a key that changes nothing
+    /// sends nothing.
+    shown: Option<String>,
+    /// The current star's curves: "dataset/star", quarter 5, quarter 6.
+    curves: Option<(String, Option<Curve>, Option<Curve>)>,
+}
+
+/// One star's brightness, day by day, as the judge saved it: parts per
+/// million from normal, one value every `step` days from `start`.
+struct Curve {
+    start: f64,
+    step: f64,
+    ppm: Vec<Option<f64>>,
+}
+
+impl Curve {
+    fn read(path: &Path) -> Option<Curve> {
+        let v = read_json(path);
+        Some(Curve {
+            start: f(&v, "start")?,
+            step: f(&v, "step")?,
+            ppm: v.get("ppm")?.as_array()?.iter().map(Value::as_f64).collect(),
+        })
+    }
+
+    fn end(&self) -> f64 {
+        self.start + self.step * self.ppm.len().saturating_sub(1) as f64
+    }
+
+    fn points(&self) -> impl Iterator<Item = (f64, f64)> + '_ {
+        self.ppm
+            .iter()
+            .enumerate()
+            .filter_map(|(i, v)| v.map(|v| (self.start + i as f64 * self.step, v)))
+    }
+}
+
+/// Where a picture goes on screen, and what it shows.
+struct Block {
+    x: u16,
+    y: u16,
+    cols: u16,
+    rows: u16,
+    pic: Pic,
+}
+
+enum Pic {
+    Days(u8),
+    Fold,
 }
 
 fn home() -> PathBuf {
@@ -169,7 +221,18 @@ fn main() {
         return;
     }
 
-    let mut app = App { sets: load(), set: 0, view: 0, sel: 0, top: 0, status: None };
+    let mut app = App {
+        sets: load(),
+        set: 0,
+        view: 0,
+        sel: 0,
+        top: 0,
+        status: None,
+        pixels: None,
+        pixels_tried: false,
+        shown: None,
+        curves: None,
+    };
     // Start on the open candidates, or on everything when none is open.
     if app.count(0) == 0 {
         app.view = VIEWS.len() - 1;
@@ -187,7 +250,10 @@ fn main() {
         let Some(key) = Input::getchr(None) else { continue };
         let page = (Crust::terminal_size().1.saturating_sub(4)) as isize;
         match key.as_str() {
-            "q" | "Q" | "ESC" => break,
+            "q" | "Q" | "ESC" => {
+                hide(&mut app);
+                break;
+            }
             "UP" => app.step(-1),
             "DOWN" => app.step(1),
             "PgUP" => app.step(-page),
@@ -205,18 +271,22 @@ fn main() {
                 (app.sel, app.top) = (0, 0);
             }
             "c" => {
+                hide(&mut app);
                 if let Some(d) = app.ds() {
                     popup(&format!("{}\n\n{}", style::bold(&d.name), d.card));
                 }
                 Crust::clear_screen();
             }
             "t" => {
+                hide(&mut app);
                 if let Some(d) = app.ds() {
                     popup(&trust_text(d));
                 }
                 Crust::clear_screen();
             }
             "R" => {
+                hide(&mut app);
+                app.curves = None;
                 let (set, view, sel) = (app.set, app.view, app.sel);
                 app.sets = load();
                 app.set = set.min(app.sets.len().saturating_sub(1));
@@ -229,6 +299,7 @@ fn main() {
             // Ctrl+A, as in every Fe2O3 app: a full Claude session about
             // what is on screen.
             "C-A" => {
+                hide(&mut app);
                 let ctx = claude_context(&app);
                 if !crust::claude_session(
                     "findings",
@@ -240,10 +311,14 @@ fn main() {
                 Crust::clear_screen();
             }
             "?" => {
+                hide(&mut app);
                 popup(&help_text());
                 Crust::clear_screen();
             }
-            "r" | "C-L" | "RESIZE" => Crust::clear_screen(),
+            "r" | "C-L" | "RESIZE" => {
+                hide(&mut app);
+                Crust::clear_screen();
+            }
             _ => {}
         }
         draw(&mut app, &mut footer);
@@ -251,6 +326,15 @@ fn main() {
 
     Crust::cleanup();
     Crust::clear_screen();
+}
+
+/// Take the pictures down: before a popup, which they would cover, and
+/// before the screen is cleared. The next draw puts them back.
+fn hide(app: &mut App) {
+    if let Some(d) = app.pixels.as_mut() {
+        d.clear_all();
+    }
+    app.shown = None;
 }
 
 fn popup(text: &str) {
@@ -265,9 +349,21 @@ fn draw(app: &mut App, footer: &mut Pane) {
         footer.w = cols;
         footer.y = rows;
         footer.full_refresh();
+        hide(app);
         Crust::clear_screen();
     }
+    if !app.pixels_tried {
+        app.pixels_tried = true;
+        let d = glow::Display::new();
+        if d.real_pixels() {
+            app.pixels = Some(d);
+        }
+    }
+    if app.pixels.is_some() {
+        load_curves(app);
+    }
     let mut out = String::new();
+    let mut blocks = Vec::new();
     header(app, cols, &mut out);
     tabs(app, cols, &mut out);
     if app.sets.is_empty() {
@@ -278,7 +374,7 @@ fn draw(app: &mut App, footer: &mut Pane) {
         ));
     } else {
         list(app, cols, rows, &mut out);
-        detail(app, cols, rows, &mut out);
+        blocks = detail(app, cols, rows, &mut out);
     }
     print!("{out}");
     let help = if let Some((msg, rgb)) = app.status.take() {
@@ -292,6 +388,199 @@ fn draw(app: &mut App, footer: &mut Pane) {
     footer.say(&crust::with_version(&help, footer.w as usize, "findings", VERSION));
     print!("{}", Cursor::hide_seq());
     std::io::stdout().flush().ok();
+    show_pictures(app, &blocks);
+}
+
+/// Read the current star's curves when the star changes.
+fn load_curves(app: &mut App) {
+    let star = app.cur().and_then(|c| match c.get("slice") {
+        Some(Value::Number(n)) => Some(n.to_string()),
+        Some(Value::String(t)) => Some(t.clone()),
+        _ => None,
+    });
+    let (Some(star), Some(name)) = (star, app.ds().map(|d| d.name.clone())) else {
+        app.curves = None;
+        return;
+    };
+    let key = format!("{name}/{star}");
+    if app.curves.as_ref().is_some_and(|c| c.0 == key) {
+        return;
+    }
+    let dir = home().join(&name).join("curves");
+    let q5 = Curve::read(&dir.join(format!("{star}-q5.json")));
+    let q6 = Curve::read(&dir.join(format!("{star}-q6.json")));
+    app.curves = Some((key, q5, q6));
+}
+
+/// Paint the pictures `detail` made room for, unless they are on screen already.
+fn show_pictures(app: &mut App, blocks: &[Block]) {
+    if blocks.is_empty() {
+        if app.shown.is_some() {
+            hide(app);
+        }
+        return;
+    }
+    let (Some(c), Some(curves)) = (app.cur().cloned(), app.curves.as_ref()) else { return };
+    let places: Vec<String> = blocks.iter().map(|b| format!("{},{},{},{}", b.x, b.y, b.cols, b.rows)).collect();
+    let key = format!("{}:{}:{}", curves.0, s(&c, "id"), places.join(";"));
+    if app.shown.as_deref() == Some(key.as_str()) {
+        return;
+    }
+    let mut canvases = Vec::new();
+    for b in blocks {
+        let mut cv = glow::Canvas::new(b.cols, b.rows);
+        cv.see_through();
+        match b.pic {
+            Pic::Days(q) => {
+                if let Some(curve) = if q == 5 { &curves.1 } else { &curves.2 } {
+                    paint_days(&mut cv, curve, &c, q);
+                }
+            }
+            Pic::Fold => {
+                if let Some(curve) = &curves.1 {
+                    paint_fold(&mut cv, curve, &c);
+                }
+            }
+        }
+        canvases.push((cv, b.x, b.y));
+    }
+    let refs: Vec<(&glow::Canvas, u16, u16)> = canvases.iter().map(|(cv, x, y)| (cv, *x, *y)).collect();
+    if let Some(d) = app.pixels.as_mut() {
+        d.swap_canvases(&refs);
+    }
+    app.shown = Some(key);
+}
+
+const POINT: (u8, u8, u8) = (140, 165, 205);
+const GRID: (u8, u8, u8) = (120, 120, 130);
+const BOX: (u8, u8, u8) = (235, 235, 235);
+
+/// The range to draw, low to high in ppm: the curve without its most
+/// extreme points, but always deep enough for the dip.
+fn span_of(vals: &mut [f64], depth: f64) -> (f64, f64) {
+    if vals.is_empty() {
+        return (-1.0, 1.0);
+    }
+    vals.sort_by(f64::total_cmp);
+    let q = |p: f64| vals[((vals.len() - 1) as f64 * p).round() as usize];
+    let lo = q(0.002).min(-depth * 1.15).min(-1.0);
+    let hi = q(0.998).max(1.0);
+    let pad = (hi - lo) * 0.06;
+    (lo - pad, hi + pad)
+}
+
+/// The middle of each of the candidate's dips between `t0` and `t1`. In the
+/// quarter after, the dips due at the same period; a lone dip has none there.
+fn dip_times(c: &Value, t0: f64, t1: f64, quarter: u8) -> Vec<f64> {
+    let (Some(tc), Some(d)) = (f(c, "t0"), f(c, "duration")) else { return Vec::new() };
+    match f(c, "period") {
+        Some(p) if p > 0.0 => {
+            let n0 = ((t0 - d - tc) / p).ceil() as i64;
+            let n1 = ((t1 + d - tc) / p).floor() as i64;
+            (n0..=n1).map(|n| tc + n as f64 * p).collect()
+        }
+        _ if quarter == 5 => vec![tc],
+        _ => Vec::new(),
+    }
+}
+
+fn dot_at(cv: &mut glow::Canvas, x: f64, y: f64, size: i64, rgb: (u8, u8, u8), a: f64) {
+    let (x0, y0) = (x.round() as i64 - size / 2, y.round() as i64 - size / 2);
+    for dy in 0..size {
+        for dx in 0..size {
+            cv.blend(x0 + dx, y0 + dy, rgb, a);
+        }
+    }
+}
+
+/// The whole quarter, point by point, with the candidate's dips marked.
+fn paint_days(cv: &mut glow::Canvas, curve: &Curve, c: &Value, quarter: u8) {
+    let rgb = fate_rgb(s(c, "fate"));
+    let (w, h) = (cv.w as f64, cv.h as f64);
+    let mut vals: Vec<f64> = curve.points().map(|p| p.1).collect();
+    let (lo, hi) = span_of(&mut vals, f(c, "depth_ppm").unwrap_or(0.0));
+    let (t0, t1) = (curve.start, curve.end());
+    let xt = |t: f64| (t - t0) / (t1 - t0).max(1e-9) * (w - 1.0);
+    let yv = |v: f64| (hi - v) / (hi - lo) * (h - 1.0);
+    let dot = (cv.cell_h() / 10.0).clamp(1.0, 3.0) as i64;
+    // Normal brightness, and a tick every ten days.
+    cv.line((0.0, yv(0.0)), (w - 1.0, yv(0.0)), 1.0, GRID, 0.45);
+    let mut day = 10.0;
+    while t0 + day < t1 {
+        let x = xt(t0 + day);
+        cv.line((x, h - 1.0 - cv.cell_h() * 0.35), (x, h - 1.0), 1.0, GRID, 0.8);
+        day += 10.0;
+    }
+    let half = f(c, "duration").unwrap_or(0.0) / 2.0;
+    let dips = dip_times(c, t0, t1, quarter);
+    for m in &dips {
+        let (a, b) = (xt(m - half), xt(m + half).max(xt(m - half) + 2.0));
+        for x in a.floor() as i64..=b.ceil() as i64 {
+            for y in 0..cv.h as i64 {
+                cv.blend(x, y, rgb, 0.10);
+            }
+        }
+    }
+    // Points in a dip are joined, so each dip reads as one stroke.
+    let mut prev: Option<(f64, f64, bool)> = None;
+    for (t, v) in curve.points() {
+        let inside = dips.iter().any(|m| (t - m).abs() < half);
+        if let Some((pt, pv, pin)) = prev {
+            if (inside || pin) && t - pt < 1.5 * curve.step {
+                cv.line((xt(pt), yv(pv)), (xt(t), yv(v)), dot as f64, rgb, 0.9);
+            }
+        }
+        dot_at(cv, xt(t), yv(v), dot, if inside { rgb } else { POINT }, 0.9);
+        prev = Some((t, v, inside));
+    }
+}
+
+/// The dip close up: every point near it (folded at the period, for a
+/// repeating dip), the average in the candidate's colour, and the box the
+/// search fitted.
+fn paint_fold(cv: &mut glow::Canvas, curve: &Curve, c: &Value) {
+    let (Some(tc), Some(d)) = (f(c, "t0"), f(c, "duration")) else { return };
+    let rgb = fate_rgb(s(c, "fate"));
+    let depth = f(c, "depth_ppm").unwrap_or(0.0);
+    let period = f(c, "period").filter(|p| *p > 0.0);
+    let phase = |t: f64| match period {
+        Some(p) => (t - tc + 0.5 * p).rem_euclid(p) - 0.5 * p,
+        None => t - tc,
+    };
+    let pts: Vec<(f64, f64)> =
+        curve.points().map(|(t, v)| (phase(t), v)).filter(|(x, _)| x.abs() <= 3.0 * d).collect();
+    let mut vals: Vec<f64> = pts.iter().map(|p| p.1).collect();
+    let (lo, hi) = span_of(&mut vals, depth);
+    let (w, h) = (cv.w as f64, cv.h as f64);
+    let xp = |x: f64| (x + 3.0 * d) / (6.0 * d) * (w - 1.0);
+    let yv = |v: f64| (hi - v) / (hi - lo) * (h - 1.0);
+    let dot = (cv.cell_h() / 8.0).clamp(1.0, 3.0) as i64;
+    cv.line((0.0, yv(0.0)), (w - 1.0, yv(0.0)), 1.0, GRID, 0.45);
+    for (x, v) in &pts {
+        dot_at(cv, xp(*x), yv(*v), dot, POINT, 0.7);
+    }
+    let shape = [(-3.0 * d, 0.0), (-d / 2.0, 0.0), (-d / 2.0, -depth), (d / 2.0, -depth), (d / 2.0, 0.0), (3.0 * d, 0.0)];
+    for pair in shape.windows(2) {
+        cv.line((xp(pair[0].0), yv(pair[0].1)), (xp(pair[1].0), yv(pair[1].1)), 1.0, BOX, 0.6);
+    }
+    // The average the search saved: bins over three durations each side,
+    // in ppm below normal.
+    if let Some(bins) = c.get("curve").and_then(Value::as_array) {
+        let n = bins.len().max(1) as f64;
+        let thick = (cv.cell_h() / 7.0).clamp(1.5, 3.5);
+        let mut last = None;
+        for (i, b) in bins.iter().enumerate() {
+            let Some(v) = b.as_f64() else {
+                last = None;
+                continue;
+            };
+            let pt = (xp(-3.0 * d + (i as f64 + 0.5) * 6.0 * d / n), yv(-v));
+            if let Some(l) = last {
+                cv.line(l, pt, thick, rgb, 1.0);
+            }
+            last = Some(pt);
+        }
+    }
 }
 
 fn header(app: &App, cols: u16, out: &mut String) {
@@ -400,10 +689,12 @@ fn list(app: &mut App, cols: u16, rows: u16, out: &mut String) {
     }
 }
 
-fn detail(app: &App, cols: u16, rows: u16, out: &mut String) {
+fn detail(app: &App, cols: u16, rows: u16, out: &mut String) -> Vec<Block> {
     let x = LIST_W.min(cols / 2) + 2;
     let w = cols.saturating_sub(x + 1) as usize;
+    let h = rows.saturating_sub(3) as usize;
     let mut lines: Vec<String> = Vec::new();
+    let mut blocks = Vec::new();
     match app.cur() {
         None => lines.push(style::dim("No candidate in this view.")),
         Some(c) => {
@@ -426,23 +717,91 @@ fn detail(app: &App, cols: u16, rows: u16, out: &mut String) {
                 }
             }
             lines.push(String::new());
-            let ph = (rows as usize).saturating_sub(lines.len() + 8).clamp(4, 10);
-            match c.get("curve").and_then(Value::as_array) {
-                Some(curve) if !curve.is_empty() => {
-                    lines.push(style::dim("The dip, three durations each side:"));
-                    lines.extend(draw_curve(curve, w.saturating_sub(2).min(64), ph, fate_rgb(fate)));
+            let plan = picture_plan(app, c, h.saturating_sub(lines.len() + 2));
+            if !plan.is_empty() {
+                for (pic, n, caption) in plan {
+                    lines.push(caption);
+                    let y = (lines.len() + 3) as u16;
+                    blocks.push(Block { x, y, cols: w.saturating_sub(1) as u16, rows: n as u16, pic });
+                    lines.extend(std::iter::repeat_n(String::new(), n));
                 }
-                _ => lines.push(style::dim("No dip to draw.")),
+            } else {
+                let ph = (rows as usize).saturating_sub(lines.len() + 8).clamp(4, 10);
+                match c.get("curve").and_then(Value::as_array) {
+                    Some(curve) if !curve.is_empty() => {
+                        lines.push(style::dim("The dip, three durations each side:"));
+                        lines.extend(draw_curve(curve, w.saturating_sub(2).min(64), ph, fate_rgb(fate)));
+                    }
+                    _ => lines.push(style::dim("No dip to draw.")),
+                }
             }
             lines.push(String::new());
             lines.push(style::dim(&format!("Show it again: {}", s(c, "show"))));
         }
     }
-    let h = rows.saturating_sub(3) as usize;
     for row in 0..h {
         let line = lines.get(row).map(String::as_str).unwrap_or("");
         out.push_str(&format!("{}{}{}", Cursor::at(x, (row + 3) as u16), crust::truncate_ansi(line, w), seq::ERASE_EOL));
     }
+    blocks
+}
+
+/// The pictures that fit in `avail` rows, each with its caption: the
+/// quarter day by day, the quarter after when there was a second look, and
+/// the dip close up. Empty when the terminal shows no pixels, the star has
+/// no saved curve, or there is too little room.
+fn picture_plan(app: &App, c: &Value, avail: usize) -> Vec<(Pic, usize, String)> {
+    let Some((_, Some(q5), q6)) = app.curves.as_ref().filter(|_| app.pixels.is_some()) else {
+        return Vec::new();
+    };
+    let rgb = fate_rgb(s(c, "fate"));
+    let kind = s(c, "kind");
+    let dip = kind != "odd";
+    let second = q6.is_some() && dip;
+    let n = 1 + second as usize + dip as usize;
+    let rest = avail.saturating_sub(n);
+    if rest < 4 * n {
+        return Vec::new();
+    }
+    let days = if !dip {
+        rest.min(16)
+    } else if second {
+        (rest / 3).clamp(3, 8)
+    } else {
+        (rest * 2 / 5).clamp(4, 10)
+    };
+    let mut vals: Vec<f64> = q5.points().map(|p| p.1).collect();
+    let (lo, hi) = span_of(&mut vals, f(c, "depth_ppm").unwrap_or(0.0));
+    let scale = style::dim(&format!(" · +{} to −{} ppm", fmt(hi), fmt(-lo)));
+    let marked = match kind {
+        "transit" => style::dim("; ") + &style::rgb("its dips in colour", Some(rgb), None, ""),
+        "single" => style::dim("; ") + &style::rgb("the lone dip in colour", Some(rgb), None, ""),
+        _ => String::new(),
+    };
+    let mut plan = vec![(Pic::Days(5), days, format!("{}{marked}{scale}", style::dim("Quarter 5, day by day")))];
+    if second {
+        let due = if kind == "transit" {
+            style::dim("; ") + &style::rgb("where its dips are due", Some(rgb), None, "")
+        } else {
+            String::new()
+        };
+        plan.push((Pic::Days(6), days, format!("{}{due}", style::dim("Quarter 6, three months later"))));
+    }
+    if dip {
+        let close = (rest - days * (1 + second as usize)).min(14);
+        let what = if kind == "transit" { "The dip folded at its period" } else { "The lone dip close up" };
+        plan.push((
+            Pic::Fold,
+            close,
+            format!(
+                "{}{}{}",
+                style::dim(&format!("{what}: every point, ")),
+                style::rgb("their average", Some(rgb), None, ""),
+                style::dim(&format!(", the box {} ppm deep", fmt(f(c, "depth_ppm").unwrap_or(0.0))))
+            ),
+        ));
+    }
+    plan
 }
 
 fn numbers(c: &Value) -> Vec<String> {

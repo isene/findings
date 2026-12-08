@@ -158,6 +158,11 @@ def judge(name: str, ad, home: Path, n: int) -> dict:
         e["strength"] = strength(e, level)
         e["show"] = f"uv run run.py {name} --show {e['slice']}"
     ledger.sort(key=lambda e: (ORDER.index(e["fate"]), -e["strength"]))
+    # Each star's curve, day by day, for the pictures in the app.
+    for kic in {e["slice"] for e in ledger}:
+        curve = ad.fetch(home, kic)
+        if curve is not None:
+            save_curve(home, kic, curve, 5)
 
     with (home / "ledger.tmp").open("w") as fh:
         for e in ledger:
@@ -180,6 +185,25 @@ def judge(name: str, ad, home: Path, n: int) -> dict:
     }
     write_json(home / "trust.json", trust)
     return trust
+
+
+def save_curve(home: Path, kic: int, curve: dict, quarter: int) -> None:
+    """One star's flattened curve, as the search saw it, for the app to draw:
+    parts per million from normal, one value per 29.4 minutes, null where
+    there is no point."""
+    t = curve["time"]
+    f = S.flatten(t, curve["flux"])
+    keep = S.despike(f)
+    step = float(np.median(np.diff(t)))
+    idx = np.round((t - t[0]) / step).astype(int)
+    ppm: list[int | None] = [None] * (int(idx[-1]) + 1)
+    for i, v, k in zip(idx, f, keep, strict=True):
+        if k:
+            ppm[i] = round((v - 1) * 1e6)
+    out = home / "curves"
+    out.mkdir(exist_ok=True)
+    data = {"quarter": quarter, "start": round(float(t[0]), 5), "step": round(step, 7), "ppm": ppm}
+    (out / f"{kic}-q{quarter}.json").write_text(json.dumps(data, separators=(",", ":")) + "\n")
 
 
 def expected_dips(k: dict, gp: list) -> int:
@@ -239,6 +263,7 @@ def second_look(e: dict, ad, home: Path, level_t: float, level_s: float) -> None
         e.update(fate="not confirmed", why="no data a quarter later")
         e["tests"]["second"] = e["why"]
         return
+    save_curve(home, e["slice"], curve, 6)
     t = curve["time"]
     f = S.flatten(t, curve["flux"])
     s = S.scatter(f)

@@ -175,6 +175,10 @@ def test_judge_finds_the_known_planet_again(tmp_path):
     assert fates[(1, "transit")] == "known"
     assert fates[(3, "transit")] == "seen again"
     assert ledger[0]["slice"] == 3
+    # The curves the app draws: every star with a candidate, and the second look.
+    q5 = json.loads((tmp_path / "curves" / "1-q5.json").read_text())
+    assert q5["quarter"] == 5 and min(v for v in q5["ppm"] if v is not None) < -2000
+    assert (tmp_path / "curves" / "3-q6.json").exists()
 
 
 def test_deep_planet_does_not_make_its_star_look_noisy():

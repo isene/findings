@@ -1,6 +1,6 @@
 [package]
 name = "findings"
-version = "0.1.0"
+version = "0.2.0"
 edition = "2021"
 authors = ["Geir Isene <g@isene.com>"]
 description = "Look for what nobody reported in public raw data: the candidates, the ledger and how far to trust them. Part of the Fe2O3 suite."
@@ -10,6 +10,7 @@ repository = "https://github.com/isene/findings"
 [dependencies]
 crust = { version = "0.1.83", path = "../crust", package = "fe2o3-crust" }
 plot = { version = "0.1.1", path = "../plot", package = "fe2o3-plot" }
+glow = { version = "0.1.54", path = "../glow", package = "fe2o3-glow" }
 serde_json = "1"
 
 [profile.release]

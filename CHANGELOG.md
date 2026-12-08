@@ -1,6 +1,12 @@
 # Changelog
 
-## Unreleased
+## 0.2.0 (2026-12-08)
+
+The days in pictures, where the terminal shows images (through glow):
+- The quarter day by day, with the candidate's dips in its colour.
+- The quarter after, with the days its dips were due.
+- The dip folded at its period: every point, their average and the fitted box.
+- The search saves each ledger star's curve to `curves/` for the app.
 
 Fixes from the first full Kepler run, which found 0 of 378 known planets again:
 - Rolling-band and outlier flags count only when a dip sits on them; before,

@@ -34,6 +34,11 @@ uv run pytest
 `findings` reads `~/.findings/` and shows each dataset's ledger: the candidates,
 the tests each one passed or failed, and its curve.
 
+Where the terminal shows images (kitty, glass, WezTerm, sixel), the curve is
+drawn in real pixels: the star's brightness over the quarter's 90 days with
+its dips in colour, the quarter after with the days its dips were due, and
+the dip folded close up. Elsewhere the dip is drawn in braille.
+
 | Key | Does |
 |---|---|
 | ↑ ↓ PgUp PgDn | move in the list |
