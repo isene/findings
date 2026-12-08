@@ -11,6 +11,10 @@ expert to read.
 It tests itself first. The search never sees the known findings, so the share of
 them it finds again is the trust in the rest.
 
+The core knows nothing about stars. A new field needs a card and an adapter, and a
+new shape of data needs one Python module; the app draws whatever the search step
+describes. `DESIGN.md` has the details.
+
 ## The pilot: Kepler
 
 1,000 stars from one quarter (90 days) of the Kepler space telescope, checked
@@ -26,6 +30,7 @@ uv sync
 uv run run.py kepler            # search, judge, write ~/.findings/kepler/
 uv run run.py kepler --judge    # judge again without searching
 uv run run.py kepler --show KIC # one star again
+uv run run.py kepler --slices 200 # the first 200 stars only
 uv run pytest
 ```
 

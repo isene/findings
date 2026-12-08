@@ -1,6 +1,6 @@
 [package]
 name = "findings"
-version = "0.3.0"
+version = "0.4.0"
 edition = "2021"
 authors = ["Geir Isene <g@isene.com>"]
 description = "Look for what nobody reported in public raw data: the candidates, the ledger and how far to trust them. Part of the Fe2O3 suite."

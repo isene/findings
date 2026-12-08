@@ -71,18 +71,42 @@ Two parts, decided with Geir on 2026-12-08:
   the datasets, the candidates and the ledger.
 
 ```
-datasets/<name>/card.yaml      the three parts
-datasets/<name>/adapter.py     slices, fetch, known
-hunt/search.py                 the searches, shared by all datasets of brightness over time
-hunt/kill.py                   fault, known, chance
+datasets/<name>/card.yaml      the three parts, and notes for Claude's verdict
+datasets/<name>/adapter.py     slices, fetch, known, related; KIND, WORD, NAME
+hunt/<shape>.py                one module per shape of data (curve.py: brightness over time)
+hunt/kill.py                   fault, known, chance: the same for every shape
+hunt/sky.py                    known findings on and near a thing on the sky
 run.py <name>                  one slice at a time, can stop and go on
 src/main.rs                    the app
-~/.findings/<name>/            what a run writes: ledger.jsonl, trust.json, card.yaml
+~/.findings/<name>/            what a run writes: ledger.jsonl, trust.json, card.yaml, series/
 ```
 
 The search never sees the known findings; only the kill step does.
 So one run gives both numbers: what it found again, and what is left.
-Only `card.yaml` and `adapter.py` are new for a new field.
+
+### A new field
+
+A field whose data has a shape already covered needs only `card.yaml` and `adapter.py`.
+The adapter names the shape in `KIND` (Kepler says `"curve"`), what one slice is called
+in `WORD` ("star") and how to print one in `NAME` ("KIC {}").
+
+A new shape of data (counts per day per town, say) also needs a module in `hunt/`.
+The core in `run.py` asks it these things, and assumes nothing else:
+
+- **Search:** `look(data)` searches one slice; `candidates(row)` lists what it found;
+  `noise(row)` gives the strongest signal the flipped data reaches, one per type of signal;
+  `features(row)` gives the numbers that pick out an odd slice.
+- **Kills:** `fault(c, row, ctx)` says when the instrument made it; `same(c, k, slice)` says when
+  a known finding explains it; `expected(k, row, slice)` says when a known finding is strong
+  enough to be found again, which sets the trust number.
+- **Ledger:** `entry(c)`, `second_look(...)`, `describe(e, ad)` and `pictures(...)`.
+  `describe` gives the label, the numbers and the sketch the app shows;
+  `pictures` writes `series/<id>-1.json` and lists the panels to draw.
+
+The app draws any panel from a series file (`start`, `step`, `y`): every point, the zero line,
+ticks, marked spans in the candidate's colour, a fitted shape, an average line,
+and a fold for a dip close up. So a new shape needs no Rust.
+`tests/test_hunt.py` runs the core on made-up town counts to prove it.
 
 ## Risks
 

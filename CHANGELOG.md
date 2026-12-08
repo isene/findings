@@ -1,5 +1,18 @@
 # Changelog
 
+## 0.4.0 (2026-12-08)
+
+findings is now general: the core knows nothing about stars.
+- The search, the three kills and the ledger work on any shape of data. Each shape
+  has one module in `hunt/` (Kepler's is `curve.py`), named by the adapter's `KIND`.
+- The search step writes the pictures as panels: which series, which spans to mark,
+  the fold. The app draws any panel, so a new shape of data needs no Rust.
+- The card gets a `verdict` section with notes for Claude's verdict.
+- `--slices` replaces `--stars`. Pictures read `series/` instead of `curves/`.
+- A test runs the core on made-up counts per town.
+
+Run 3 gives the same 672 entries and the same trust (48 of 79) as before.
+
 ## 0.3.0 (2026-12-08)
 
 The third Kepler run found 48 of the 79 findable known planets again (61%).
