@@ -1,0 +1,53 @@
+# Written by Claude from the papers below. A person checks it once.
+name: kepler
+title: Kepler star brightness curves
+checked: nobody yet
+report_to: ExoFOP (exofop.ipac.caltech.edu), where Kepler planet candidates are discussed
+
+raw:
+  where: MAST, the Kepler long-cadence brightness curves, one file per star per quarter
+  url: https://mast.stsci.edu/api/v0.1/Download/file?uri=mast:Kepler/url/missions/kepler/lightcurves/{kic4}/{kic9}/kplr{kic9}-{stamp}_llc.fits
+  slice: one star, one quarter (about 4,600 points, 490 KB)
+  quarter: 5 (June to September 2010); quarter 6 is the second look
+  sample: >
+    1,000 stars picked with seed 1: 400 hosts of planets and planet candidates,
+    100 hosts of false positives only, 500 stars nobody flagged (brighter than
+    magnitude 16)
+
+description:
+  measured: the brightness of each star every 29.4 minutes, about 90 days a quarter, 2009 to 2013
+  instrument: the Kepler space telescope, 42 CCDs on one patch of sky in Cygnus and Lyra
+  columns:
+    TIME: days since BJD 2454833 (BKJD)
+    PDCSAP_FLUX: brightness with the telescope's own drifts taken out, electrons per second
+    PDCSAP_FLUX_ERR: the error on it
+    SAP_QUALITY: bit flags for cadences with known faults, 0 when good
+
+known:
+  - name: KOI cumulative table (NASA Exoplanet Archive)
+    what: every Kepler object of interest with period, epoch, duration, depth and disposition
+    url: https://exoplanetarchive.ipac.caltech.edu/TAP/sync?format=csv&query=select+kepid,kepoi_name,koi_disposition,koi_period,koi_time0bk,koi_duration,koi_depth,ra,dec+from+cumulative
+  - name: Villanova Kepler Eclipsing Binary Catalog
+    what: about 2,900 pairs of stars that eclipse each other, with period and epoch
+    url: https://keplerebs.villanova.edu/?format=csv
+
+looked_for:
+  - >
+    Repeating dips: Kepler's pipeline (TPS) searched every star for a repeating
+    box-shaped dip with at least three transits, kept above 7.1 sigma
+    (Twicken et al. 2016, Thompson et al. 2018)
+  - >
+    The Robovetter sorted those dips into planet candidates and false
+    positives: a second eclipse, odd and even dips of different depth, or the
+    star's centre moving during the dip
+
+thrown_away:
+  - Dips that come fewer than three times (lone dips, long periods)
+  - Cadences with quality flags (momentum dumps, safe modes, cosmic rays, rolling bands)
+  - Signals below 7.1 sigma
+  - Everything the Robovetter called a false positive, including any planet hiding on a double star
+
+searches:
+  transit: repeating dips, 0.5 to 30 days, 1.4 to 6 hours long, up to three per star
+  single: the deepest lone dip, 2 to 8 hours long, after the repeating ones are taken out
+  odd: stars far from the rest on scatter, skew, flares or deep points

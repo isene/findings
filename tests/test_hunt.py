@@ -1,0 +1,197 @@
+"""Tests on made-up curves: no network, no real data."""
+
+from __future__ import annotations
+
+import json
+import sys
+from pathlib import Path
+
+import numpy as np
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+
+import run
+from hunt import kill as K
+from hunt import search as S
+from hunt.power import on_battery
+
+CADENCE = 29.4 / 60 / 24
+
+
+def curve(seed: int = 0, noise: float = 300e-6, days: float = 90.0):
+    rnd = np.random.default_rng(seed)
+    t = np.arange(0, days, CADENCE) + 500.0
+    return t, 1 + rnd.normal(0, noise, len(t))
+
+
+def dip(t, f, period, t0, duration, depth):
+    ph = (t - t0 + 0.5 * period) % period - 0.5 * period if period else t - t0
+    f = f.copy()
+    f[np.abs(ph) < duration / 2] -= depth
+    return f
+
+
+def test_finds_a_planet_and_a_second_one():
+    t, f = curve()
+    f = dip(t, f, 3.7, 501.2, 0.12, 1500e-6)
+    f = dip(t, f, 11.3, 505.0, 0.2, 800e-6)
+    found = S.transits(t, S.flatten(t, f))
+    assert abs(found[0]["period"] - 3.7) < 0.01
+    assert abs(found[1]["period"] - 11.3) < 0.05
+    assert found[0]["snr"] > 20
+
+
+def test_quiet_star_finds_nothing_strong():
+    t, f = curve(seed=3)
+    r = S.search(t, S.flatten(t, f))
+    assert r["transits"][0]["snr"] < 9
+    assert r["chance_transit"] < 9
+
+
+def test_finds_a_lone_dip():
+    t, f = curve(seed=1)
+    f = dip(t, f, None, 540.0, 0.3, 2000e-6)
+    lone = S.single(t, S.flatten(t, f))
+    assert abs(lone["t0"] - 540.0) < 0.1
+    assert lone["snr"] > 15
+
+
+def test_period_grid_covers_long_periods_finely():
+    g = S.periods(90.0)
+    ratio = g[1:] / g[:-1] - 1
+    # A transit drifts at most half the shortest duration across 90 days.
+    assert np.all(ratio * 90 <= S.DURATIONS[0] / 2 + 1e-9)
+    assert g[0] == 0.5 and g[-1] <= 30.0
+
+
+def test_known_matches_harmonics_and_second_eclipse():
+    k = {"id": "K1", "kic": 1, "kind": "planet", "period": 4.0, "t0": 100.0, "duration": 0.1}
+    same = {"period": 4.0, "t0": 140.02, "duration": 0.1, "times": [140.02]}
+    half = {"period": 2.0, "t0": 142.0, "duration": 0.1, "times": [142.0]}
+    double = {"period": 8.0, "t0": 104.0, "duration": 0.1, "times": [104.0]}
+    other = {"period": 5.3, "t0": 101.0, "duration": 0.1, "times": [101.0]}
+    second = {"period": 4.0, "t0": 102.0, "duration": 0.1, "times": [102.0]}
+    lone = {"period": None, "t0": 120.0, "duration": 0.2, "times": [120.0]}
+    assert K.known(same, [k]) is k
+    assert K.known(half, [k]) is k
+    assert K.known(double, [k]) is k
+    assert K.known(other, [k]) is None
+    assert K.known(second, [k]) is k
+    assert K.known(lone, [k]) is k
+
+
+def test_fault_kills_flagged_edge_and_crowded_dips():
+    gaps = [[-1e9, 500.0], [530.0, 532.0], [590.0, 1e9]]
+    c = {"times": [510.0, 520.0]}
+    assert K.fault(c, [510.1, 520.2], gaps, set()) is not None
+    assert K.fault({"times": [530.3 - 0.4]}, [], gaps, set()) is not None
+    assert K.fault({"times": [532.2]}, [], gaps, set()) is not None
+    busy = K.busy_slots([[515.0]] * 5 + [[560.0]])
+    assert K.fault({"times": [515.1]}, [], gaps, busy) is not None
+    assert K.fault({"times": [560.0, 570.0]}, [], gaps, busy) is None
+
+
+def test_chance_counts_upside_down_curves():
+    assert K.chance(10.0, [5, 6, 11, 12]) == 2
+    assert K.chance(20.0, [5, 6, 11, 12]) == 0
+
+
+def test_neighbours_within_two_arcminutes():
+    stars = [{"kic": 1, "ra": 290.0, "dec": 44.0}]
+    cat = [
+        {"id": "a", "kic": 1, "ra": 290.0, "dec": 44.0},
+        {"id": "b", "kic": 2, "ra": 290.0, "dec": 44.02},
+        {"id": "c", "kic": 3, "ra": 290.0, "dec": 44.2},
+    ]
+    assert [k["id"] for k in K.neighbours(stars, cat)[1]] == ["a", "b"]
+
+
+def test_battery_gate(tmp_path):
+    def supply(name, kind, online=None):
+        d = tmp_path / name
+        d.mkdir()
+        (d / "type").write_text(kind + "\n")
+        if online is not None:
+            (d / "online").write_text(online + "\n")
+
+    supply("BAT0", "Battery")
+    supply("AC", "Mains", "0")
+    assert on_battery(tmp_path)
+    (tmp_path / "AC" / "online").write_text("1\n")
+    assert not on_battery(tmp_path)
+    assert not on_battery(tmp_path / "missing")
+
+
+def test_expected_dips_skips_gaps():
+    k = {"period": 10.0, "t0": 505.0}
+    gp = [[-1e9, 500.0], [520.0, 530.0], [590.0, 1e9]]
+    # Dips at 505, 515, ... 585; the one at 525 falls in the gap.
+    assert run.expected_dips(k, gp) == 8
+
+
+def test_judge_finds_the_known_planet_again(tmp_path):
+    """A whole run on three made-up stars: one known planet, one quiet star,
+    one star with an unknown planet, through a fake adapter."""
+
+    class Fake:
+        def __init__(self):
+            self.curves = {}
+            planets = {1: (3.7, 501.2, 0.12), 3: (5.1, 502.0, 0.15)}
+            for kic, seed in ((1, 10), (2, 11), (3, 12)):
+                for q, shift in ((5, 0.0), (6, 92.0)):
+                    t, f = curve(seed=seed + q)
+                    t = t + shift
+                    if kic in planets:
+                        f = dip(t, f, *planets[kic], 3000e-6)
+                    self.curves[(kic, q)] = {"time": t, "flux": f, "flags": []}
+
+        def slices(self, home, n=1000):
+            return [{"kic": k, "ra": None, "dec": None} for k in (1, 2, 3)][:n]
+
+        def known(self, home):
+            return [
+                {
+                    "id": "K1.01",
+                    "kic": 1,
+                    "kind": "planet",
+                    "period": 3.7,
+                    "t0": 501.2,
+                    "duration": 0.12,
+                    "depth_ppm": 3000.0,
+                    "ra": None,
+                    "dec": None,
+                }
+            ]
+
+        def fetch(self, home, kic, quarter=5):
+            return self.curves[(kic, quarter)]
+
+    ad = Fake()
+    run.search_all("fake", ad, tmp_path, 3)
+    trust = run.judge("fake", ad, tmp_path, 3)
+    assert trust["findable"] == 1 and trust["found_again"] == 1
+    ledger = [json.loads(ln) for ln in (tmp_path / "ledger.jsonl").open()]
+    fates = {(e["slice"], e["kind"]): e["fate"] for e in ledger}
+    assert fates[(1, "transit")] == "known"
+    assert fates[(3, "transit")] == "seen again"
+    assert ledger[0]["slice"] == 3
+
+
+def test_deep_planet_does_not_make_its_star_look_noisy():
+    """The upside-down test once ran on the whole curve, so a 1% planet gave
+    its star a chance level of 300 and would have killed every candidate."""
+    t, f = curve(seed=5)
+    f = dip(t, f, 2.47, 500.5, 0.08, 0.011)
+    r = S.search(t, S.flatten(t, f))
+    assert r["transits"][0]["snr"] > 100
+    assert r["chance_transit"] < 10
+
+
+def test_lone_spikes_go_and_dips_stay():
+    _, f = curve(seed=6)
+    f[100] += 0.01
+    f[200] -= 0.01
+    f[300:303] -= 0.01
+    keep = S.despike(f)
+    assert not keep[100] and not keep[200]
+    assert keep[300:303].all()

@@ -1,0 +1,18 @@
+[project]
+name = "findings"
+version = "0.1.0"
+description = "The search step of findings: look for what nobody reported in public raw data."
+requires-python = ">=3.12"
+dependencies = ["numpy>=1.26", "astropy>=6.0", "pyyaml>=6.0"]
+
+[dependency-groups]
+dev = ["pytest>=8", "ruff>=0.6", "black>=24"]
+
+[tool.uv]
+package = false
+
+[tool.black]
+line-length = 100
+
+[tool.ruff]
+line-length = 100
