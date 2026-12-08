@@ -278,11 +278,11 @@ def describe(e: dict, ad) -> None:
         }
 
 
-def save_series(home: Path, slice_id, data: dict, n: int) -> dict:
+def save_series(home: Path, slice_id, data: dict, n: int, window: float = 1.0) -> dict:
     """One curve, flattened as the search saw it, for the app to draw: parts
     per million from normal, one value per step, null where there is no point."""
     t = data["time"]
-    f = S.flatten(t, data["flux"])
+    f = S.flatten(t, data["flux"], window)
     keep = S.despike(f)
     step = float(np.median(np.diff(t)))
     idx = np.round((t - t[0]) / step).astype(int)

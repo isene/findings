@@ -129,21 +129,21 @@ def in_transit(t: np.ndarray, sig: dict, widen: float = 1.0) -> np.ndarray:
     return np.abs(phase) < widen * d
 
 
-def single(t: np.ndarray, f: np.ndarray) -> dict:
+def single(t: np.ndarray, f: np.ndarray, durations: list[float] = SINGLE_DURATIONS) -> dict:
     """The deepest lone dip, measured against the curve's own spread."""
     if len(t) < 100 or scatter(f) <= 0:
         return {
             "snr": 0.0,
             "t0": 0.0,
-            "duration": SINGLE_DURATIONS[0],
+            "duration": durations[0],
             "depth_ppm": 0.0,
             "times": [],
         }
     s = scatter(f)
     cadence = float(np.median(np.diff(t)))
-    best = {"snr": 0.0, "t0": float(t[0]), "duration": SINGLE_DURATIONS[0], "depth_ppm": 0.0}
+    best = {"snr": 0.0, "t0": float(t[0]), "duration": durations[0], "depth_ppm": 0.0}
     c = np.concatenate([[0.0], np.cumsum(1.0 - f)])
-    for d in SINGLE_DURATIONS:
+    for d in durations:
         lo = np.searchsorted(t, t - d / 2)
         hi = np.searchsorted(t, t + d / 2)
         n = hi - lo

@@ -31,6 +31,10 @@ GROUPS = C.GROUPS
 PARTNER = 5.0
 # The most dips kept per star.
 MOST = 12
+# A planet on a long orbit passes slowly: up to 18 hours. The curve is
+# smoothed over 2.5 days, so a dip that long keeps its depth.
+DURATIONS = [0.08, 0.16, 0.33, 0.5, 0.75]
+WINDOW = 2.5
 # Days. A planet with a shorter period dips three times in some quarter, so
 # the quarter's repeating search masks it; a longer one leaves lone dips.
 LONG = 46.0
@@ -47,7 +51,7 @@ def lone_dips(t: np.ndarray, f: np.ndarray) -> list[dict]:
     out: list[dict] = []
     keep = np.ones(len(t), bool)
     for _ in range(MOST):
-        d = S.single(t[keep], f[keep])
+        d = S.single(t[keep], f[keep], DURATIONS)
         if d["snr"] < PARTNER or d["depth_ppm"] <= 0:
             break
         out.append(d)
@@ -74,7 +78,7 @@ def look(data: dict) -> dict:
     """Flatten the whole curve, mask each quarter's repeating dips, then find
     the lone dips, and the same on the curve turned upside down."""
     t0 = data["time"]
-    f = S.flatten(t0, data["flux"])
+    f = S.flatten(t0, data["flux"], WINDOW)
     keep = S.despike(f)
     t, f = t0[keep], f[keep]
     rest = np.ones(len(t), bool)
@@ -104,7 +108,7 @@ def look(data: dict) -> dict:
         "gaps": C.gaps(t0),
         "repeating": repeating,
         "dips": dips,
-        "chance_single": S.single(t[calm], 2.0 - f[calm])["snr"],
+        "chance_single": S.single(t[calm], 2.0 - f[calm], DURATIONS)["snr"],
         "features": S.features(f[rest] if ok else f),
         "cadence": float(np.median(np.diff(t))) if len(t) > 1 else 0.0,
         "red": S.red(t[rest], f[rest], 0.1, S.scatter(f[rest])) if ok else 1.0,
@@ -191,7 +195,7 @@ def pictures(home: Path, ad, slice_id, entries: list[dict]) -> None:
     data = ad.fetch(home, slice_id)
     if data is None:
         return
-    one = C.save_series(home, slice_id, data, 1)
+    one = C.save_series(home, slice_id, data, 1, WINDOW)
     for e in entries:
         depth = e.get("depth_ppm") or 0.0
         reach = [min(-depth * 1.15, -1.0), 1.0]
