@@ -332,7 +332,6 @@ def test_the_core_runs_any_kind_of_data(tmp_path, monkeypatch):
 
     class Towns:
         KIND, WORD, NAME = "spike", "town", "town {}"
-        cat = [{"id": "outbreak 1", "slice": 1, "kind": "outbreak", "day": 10}]
 
         def slices(self, home, n):
             return [{"id": i} for i in range(1, 6)][:n]
@@ -343,7 +342,7 @@ def test_the_core_runs_any_kind_of_data(tmp_path, monkeypatch):
             return {"counts": v.tolist()}
 
         def known(self, home):
-            return self.cat
+            return [{"id": "outbreak 1", "slice": 1, "kind": "outbreak", "day": 10}]
 
         def related(self, slices, cat):
             return {s["id"]: [k for k in cat if k["slice"] == s["id"]] for s in slices}

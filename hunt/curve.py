@@ -343,7 +343,7 @@ def pictures(home: Path, ad, slice_id, entries: list[dict]) -> None:
                 "ticks": 10,
             }
         ]
-        if k != "odd" and two is not None and "second" in e.get("tests", {}):
+        if k != "odd" and two is not None:
             cap = [[two["label"] + ("; " if k == "transit" else ""), False]]
             if k == "transit":
                 cap.append(["where its dips are due", True])
