@@ -7,6 +7,7 @@
 - A lone dip's partner must pass the fault and known tests itself. In the first run all
   7 pairs had a partner the search had already thrown out.
 - A lone dip half way between a known double star's eclipses counts as that double star.
+- A lone dip needs flat light on both sides. Light still rising after a gap is a fault.
 
 ## 0.4.0 (2026-12-08)
 

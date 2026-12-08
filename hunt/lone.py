@@ -37,9 +37,24 @@ WINDOW = 2.5
 LONG = 46.0
 
 features = C.features
-fault = C.fault
 same = C.same
 group = C.group
+
+
+def fault(c: dict, row: dict, ctx: dict) -> str | None:
+    """The faults of curve.py, and a dip without flat light on both sides: the
+    light still rising after a gap, or a dip at the edge of the data."""
+    why = C.fault(c, row, ctx)
+    if why:
+        return why
+    curve = c.get("curve") or []
+    third = len(curve) // 3
+    sides = [[v for v in part if v is not None] for part in (curve[:third], curve[-third:])]
+    if sum(v is None for v in curve) > third or not all(sides):
+        return "too little data on the two sides of the dip"
+    if any(np.mean(side) > c["depth_ppm"] / 2 for side in sides):
+        return "the light is low beside the dip too: a slope, not a dip"
+    return None
 
 
 def lone_dips(t: np.ndarray, f: np.ndarray) -> list[dict]:

@@ -430,3 +430,18 @@ def test_a_lone_dip_half_way_is_a_second_eclipse():
     pair = {"kind": "double star", "period": 10.0, "t0": 0.0, "duration": 0.1}
     assert C.same_signal(c, pair)
     assert not C.same_signal(c, pair | {"kind": "planet"})
+
+
+def test_a_slope_after_a_gap_is_no_dip():
+    """Light that is still rising after a gap looks like a dip, but its left side
+    is lower than the dip itself."""
+    from hunt import lone as L
+
+    row, ctx = {"flags": [], "gaps": [], "band": []}, {"busy": set()}
+    c = {"times": [700.0], "duration": 0.16, "depth_ppm": 3000.0}
+    flat = [0.0] * 25 + [3000.0] * 10 + [0.0] * 25
+    assert L.fault(c | {"curve": flat}, row, ctx) is None
+    slope = [5000.0] * 25 + [3000.0] * 10 + [0.0] * 25
+    assert "slope" in L.fault(c | {"curve": slope}, row, ctx)
+    edge = [None] * 25 + [3000.0] * 10 + [0.0] * 25
+    assert "too little data" in L.fault(c | {"curve": edge}, row, ctx)
