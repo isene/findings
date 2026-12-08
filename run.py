@@ -256,7 +256,10 @@ def second_look(e: dict, ad, home: Path, level_t: float, level_s: float) -> None
 
 def odd_ones(name: str, rows: list, near: dict) -> list[dict]:
     """Stars far from all the others on one of the curve's numbers."""
-    out = []
+    out: list[dict] = []
+    if len(rows) < 30:
+        # Too few stars to say what is normal.
+        return out
     keys = ["scatter_ppm", "skew", "flares", "dips"]
     vals = {k: np.array([r["features"][k] for r in rows]) for k in keys}
     vals["scatter_ppm"] = np.log10(np.maximum(vals["scatter_ppm"], 1))

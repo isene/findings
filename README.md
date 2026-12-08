@@ -29,6 +29,25 @@ uv run run.py kepler --show KIC # one star again
 uv run pytest
 ```
 
+## The app
+
+`findings` reads `~/.findings/` and shows each dataset's ledger: the candidates,
+the tests each one passed or failed, and its curve.
+
+| Key | Does |
+|---|---|
+| ↑ ↓ PgUp PgDn | move in the list |
+| ← → | open, known, chance, fault or all |
+| Tab | next dataset |
+| c | the dataset's card |
+| t | the trust test |
+| Ctrl+A | ask Claude about the candidate on screen |
+| ? | help |
+| q | quit |
+
+Get it from [the releases](https://github.com/isene/findings/releases), or build it
+with `cargo build --release`.
+
 The design is in [DESIGN.md](DESIGN.md).
 
 ## License
