@@ -208,11 +208,22 @@ def fetch(home: Path, kic: int, again: bool = False) -> dict | None:
     of points flagged as doubtful. `again` gives the quarter after, for the
     second look. None when Kepler did not watch the star that quarter."""
     quarter = 6 if again else 5
+    path = download(home, kic, quarter, STAMPS[quarter])
+    data = read(path) if path else None
+    if data:
+        data["label"] = f"Quarter {quarter}" + (", three months later" if again else "")
+    return data
+
+
+def download(home: Path, kic: int, quarter: int, stamp: str) -> Path | None:
+    """One star's file for one quarter, from the cache or from MAST."""
     k9 = f"{kic:09d}"
-    url = CURVE_URL.format(kic4=k9[:4], kic9=k9, stamp=STAMPS[quarter])
-    path = cached(home / "cache" / f"q{quarter}" / f"{k9}.fits", url)
-    if path is None:
-        return None
+    url = CURVE_URL.format(kic4=k9[:4], kic9=k9, stamp=stamp)
+    return cached(home / "cache" / f"q{quarter}" / f"{k9}.fits", url)
+
+
+def read(path: Path) -> dict | None:
+    """One quarter's file, cleaned. None when it has too few good points."""
     from astropy.io import fits
 
     with fits.open(path, memmap=False) as h:
@@ -227,7 +238,6 @@ def fetch(home: Path, kic: int, again: bool = False) -> dict | None:
     events = np.unique(np.round(t[seen & ((q & EVENTS) != 0)], 2))
     band = np.unique(np.round(t[good & ((q & BAND) != 0)], 3))
     return {
-        "label": f"Quarter {quarter}" + (", three months later" if again else ""),
         "time": t[good],
         "flux": f[good] / np.median(f[good]),
         "flags": [float(x) for x in events],

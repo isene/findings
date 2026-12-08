@@ -1,0 +1,57 @@
+# Written by Claude from the papers below. A person checks it once.
+name: kepler-years
+title: Kepler over four years, dips that come once or twice
+checked: nobody yet
+report_to: ExoFOP (exofop.ipac.caltech.edu), where Kepler planet candidates are discussed
+
+raw:
+  where: MAST, the Kepler long-cadence brightness curves, one file per star per quarter
+  url: https://mast.stsci.edu/api/v0.1/Download/file?uri=mast:Kepler/url/missions/kepler/lightcurves/{kic4}/{kic9}/kplr{kic9}-{stamp}_llc.fits
+  slice: one star, quarters 1 to 17 joined (about 65,000 points, 8 MB)
+  sample: the first 200 of the kepler dataset's 1,000 stars, by KIC number
+
+description:
+  measured: the brightness of each star every 29.4 minutes, May 2009 to May 2013
+  instrument: the Kepler space telescope, 42 CCDs on one patch of sky in Cygnus and Lyra
+  columns:
+    TIME: days since BJD 2454833 (BKJD)
+    PDCSAP_FLUX: brightness with the telescope's own drifts taken out, electrons per second
+    SAP_QUALITY: bit flags for cadences with known faults, 0 when good
+
+known:
+  - name: KOI cumulative table (NASA Exoplanet Archive)
+    what: every Kepler object of interest with period, epoch, duration, depth and disposition
+    url: https://exoplanetarchive.ipac.caltech.edu/TAP/sync?format=csv&query=select+kepid,kepoi_name,koi_disposition,koi_period,koi_time0bk,koi_duration,koi_depth,ra,dec+from+cumulative
+  - name: Villanova Kepler Eclipsing Binary Catalog
+    what: about 2,900 pairs of stars that eclipse each other, with period and epoch
+    url: https://keplerebs.villanova.edu/?format=csv
+  - name: Searches for lone dips by others (not read by the code; the verdict checks them)
+    what: >
+      Wang et al. 2015 (Planet Hunters, long periods), Uehara et al. 2016,
+      Foreman-Mackey et al. 2016, Herman et al. 2019
+
+looked_for:
+  - >
+    Kepler's pipeline (TPS) searched every star for a repeating box-shaped dip
+    with at least three transits, kept above 7.1 sigma (Twicken et al. 2016,
+    Thompson et al. 2018). Periods up to about 700 days.
+
+thrown_away:
+  - Dips that come once or twice in four years (periods over about 700 days, or dips lost in gaps)
+  - Cadences with quality flags (momentum dumps, safe modes, cosmic rays, rolling bands)
+
+searches:
+  repeating: in each quarter, repeating dips 0.5 to 30 days; masked, never reported here
+  single: every lone dip left in the four years, 2 to 8 hours long, up to 12 per star
+  odd: stars far from the rest on scatter, skew, flares or deep points
+
+verdict: >
+  The search masked each quarter's repeating dips and then found every lone
+  dip in four years. "seen again" means a second dip on the same star with the
+  same length and about the same depth; "partner" is its time. The gap between
+  the two may be the period, or a whole multiple of it. "curve" is the dip in
+  parts per million below normal: 60 steps over three durations each side.
+  Look the star up by its KIC number in SIMBAD, the NASA Exoplanet Archive and
+  ExoFOP, and check the lone-dip searches listed under "known". It could be a
+  planet on a long orbit, a pair of stars, a spot or flare on the star, a fault,
+  or something else.

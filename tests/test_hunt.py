@@ -355,3 +355,65 @@ def test_the_core_runs_any_kind_of_data(tmp_path, monkeypatch):
     fates = {e["slice"]: e["fate"] for e in ledger}
     assert fates == {1: "known", 2: "seen again"}
     assert ledger[0]["where"] == "town 2" and ledger[0]["label"] == "day 20"
+
+
+def test_lone_dips_over_years(tmp_path):
+    """Two quarters joined: a short-period planet is masked, a known planet on a
+    long orbit is found again, and two like dips on an unknown star are a pair."""
+    from hunt import lone as L
+
+    def star(seed, planets):
+        parts = []
+        for q, start in ((1, 500.0), (2, 600.0)):
+            t, f = curve(seed=seed + q)
+            t = t - 500.0 + start
+            for p in planets:
+                f = dip(t, f, *p, 3000e-6)
+            parts.append((q, t, f))
+        return {
+            "label": "Quarters 1 to 2",
+            "time": np.concatenate([t for _, t, _ in parts]),
+            "flux": np.concatenate([f for _, _, f in parts]),
+            "flags": [],
+            "band": [],
+            "quarters": [[q, float(t[0]), float(t[-1])] for q, t, _ in parts],
+        }
+
+    stars = {
+        1: star(20, [(3.7, 501.2, 0.12), (100.0, 540.0, 0.16)]),
+        2: star(30, []),
+        3: star(40, [(None, 530.0, 0.16), (None, 650.0, 0.16)]),
+    }
+
+    class Years:
+        KIND, WORD, NAME = "lone", "star", "KIC {}"
+
+        def slices(self, home, n=1000):
+            return [{"id": k, "ra": None, "dec": None} for k in (1, 2, 3)][:n]
+
+        def known(self, home):
+            k = {"slice": 1, "kind": "planet", "depth_ppm": 3000.0, "ra": None, "dec": None}
+            return [
+                k | {"id": "K1.01", "period": 3.7, "t0": 501.2, "duration": 0.12},
+                k | {"id": "K1.02", "period": 100.0, "t0": 540.0, "duration": 0.16},
+            ]
+
+        def related(self, stars, cat):
+            return neighbours(stars, cat)
+
+        def fetch(self, home, kic, again=False):
+            return None if again else stars[kic]
+
+    row = L.look(stars[1])
+    assert [round(r["period"], 1) for r in row["repeating"]] == [3.7, 3.7]
+    assert sorted(round(d["t0"]) for d in L.candidates(row)) == [540, 640]
+    ad = Years()
+    run.search_all("years", ad, tmp_path, 3)
+    trust = run.judge("years", ad, tmp_path, 3)
+    assert trust["findable"] == 1 and trust["found_again"] == 1
+    ledger = [json.loads(ln) for ln in (tmp_path / "ledger.jsonl").read_text().splitlines()]
+    pair = [e for e in ledger if e["slice"] == 3]
+    assert [e["fate"] for e in pair] == ["seen again", "seen again"]
+    assert sorted(round(e["partner"]) for e in pair) == [530, 650]
+    assert all("others" not in e for e in ledger)
+    assert len(pair[0]["panels"]) == 3 and pair[0]["panels"][1]["fold"]["half"] == 5.0

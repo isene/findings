@@ -795,6 +795,8 @@ fn picture_plan(app: &App, c: &Value, avail: usize) -> Vec<(usize, usize, String
         (rest * 2 / 5).clamp(4, 10)
     };
     let used = wide * ready.iter().filter(|(_, p, _)| !close(p)).count();
+    // Two close-ups, such as ten days around a dip and the dip itself, share what is left.
+    let closes = ready.iter().filter(|(_, p, _)| close(p)).count().max(1);
     let mut plan = Vec::new();
     for (i, p, sr) in ready {
         let mut caption = String::new();
@@ -814,7 +816,7 @@ fn picture_plan(app: &App, c: &Value, avail: usize) -> Vec<(usize, usize, String
             let (lo, hi) = span_of(&mut vals, reach_of(p));
             caption += &style::dim(&format!(" · +{} to −{} {}", fmt(hi), fmt(-lo), s(p, "unit")));
         }
-        let rows = if close(p) && n > 1 { rest.saturating_sub(used).min(14) } else { wide };
+        let rows = if close(p) && n > 1 { (rest.saturating_sub(used) / closes).min(14) } else { wide };
         plan.push((i, rows, caption));
     }
     plan
