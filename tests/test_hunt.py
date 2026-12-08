@@ -269,3 +269,10 @@ def test_claude_is_asked_once_about_each_candidate_seen_again(tmp_path, monkeypa
     assert run.verdicts(home) == 0
     v = json.loads((home / "verdicts.json").read_text())
     assert v["1-t1"]["text"] == "A pair of stars." and "2-t1" not in v
+
+
+def test_a_curve_with_no_spread_finds_nothing():
+    """More than half the points the same value: no spread, no signal, no warning."""
+    t, f = curve()
+    f[: len(f) * 2 // 3] = 1.0
+    assert S.single(t, f)["snr"] == 0.0

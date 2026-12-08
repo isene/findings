@@ -131,7 +131,7 @@ def in_transit(t: np.ndarray, sig: dict, widen: float = 1.0) -> np.ndarray:
 
 def single(t: np.ndarray, f: np.ndarray) -> dict:
     """The deepest lone dip, measured against the curve's own spread."""
-    if len(t) < 100:
+    if len(t) < 100 or scatter(f) <= 0:
         return {
             "snr": 0.0,
             "t0": 0.0,
