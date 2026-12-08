@@ -42,6 +42,7 @@ struct Dataset {
     trust: Value,
     run: Value,
     ledger: Vec<Value>,
+    verdicts: Value,
 }
 
 struct App {
@@ -112,6 +113,25 @@ fn home() -> PathBuf {
     PathBuf::from(std::env::var("HOME").unwrap_or_default()).join(".findings")
 }
 
+/// Plain text cut into lines of at most `w` characters, at spaces.
+fn wrap(text: &str, w: usize) -> Vec<String> {
+    let mut out = Vec::new();
+    for para in text.lines() {
+        let mut line = String::new();
+        for word in para.split_whitespace() {
+            if !line.is_empty() && line.chars().count() + 1 + word.chars().count() > w.max(10) {
+                out.push(std::mem::take(&mut line));
+            }
+            if !line.is_empty() {
+                line.push(' ');
+            }
+            line.push_str(word);
+        }
+        out.push(line);
+    }
+    out
+}
+
 fn read_json(p: &Path) -> Value {
     std::fs::read_to_string(p)
         .ok()
@@ -145,6 +165,7 @@ fn load() -> Vec<Dataset> {
             trust: read_json(&d.join("trust.json")),
             run: read_json(&d.join("run.json")),
             ledger,
+            verdicts: read_json(&d.join("verdicts.json")),
         });
     }
     out.sort_by(|a, b| a.name.cmp(&b.name));
@@ -714,6 +735,14 @@ fn detail(app: &App, cols: u16, rows: u16, out: &mut String) -> Vec<Block> {
             for k in ["fault", "known", "chance", "second", "outlier"] {
                 if let Some(v) = c.get("tests").and_then(|t| t.get(k)).and_then(Value::as_str) {
                     lines.push(format!("{} {v}", style::dim(&format!("{k:<8}"))));
+                }
+            }
+            let verdict = app.sets.get(app.set).and_then(|d| d.verdicts.get(s(c, "id")));
+            if let Some(v) = verdict.and_then(|v| v.get("text")).and_then(Value::as_str) {
+                lines.push(String::new());
+                for (i, l) in wrap(v, w.saturating_sub(10)).into_iter().enumerate() {
+                    let label = if i == 0 { "claude" } else { "" };
+                    lines.push(format!("{} {l}", style::dim(&format!("{label:<8}"))));
                 }
             }
             lines.push(String::new());

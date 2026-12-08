@@ -11,6 +11,10 @@ Fixes from the second Kepler run, which found 17 of 378 known planets again:
 - Findable planets are those strong enough in the quarter to beat chance; the rest
   are counted as too faint.
 
+New: Claude's verdict on each candidate seen again (`--verdicts`, and after every run
+where `claude` is on PATH). It looks the star up in SIMBAD and the Exoplanet Archive
+and says what it most likely is; the app shows it under the tests.
+
 ## 0.2.0 (2026-12-08)
 
 The days in pictures, where the terminal shows images (through glow):

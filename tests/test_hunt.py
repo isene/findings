@@ -247,3 +247,25 @@ def test_a_wobbling_star_does_not_make_strong_dips():
     flat = S.flatten(t, wobble)
     assert S.red(t, flat, 0.1, S.scatter(flat)) > 2
     assert S.single(t, flat)["snr"] < S.FLOOR * 2
+
+
+def test_claude_is_asked_once_about_each_candidate_seen_again(tmp_path, monkeypatch):
+    """A stand-in claude answers; the second run asks nothing new."""
+    bin_dir = tmp_path / "bin"
+    bin_dir.mkdir()
+    fake = bin_dir / "claude"
+    fake.write_text("#!/bin/sh\ncat > /dev/null\necho 'A pair of stars.'\n")
+    fake.chmod(0o755)
+    monkeypatch.setenv("PATH", f"{bin_dir}:/usr/bin:/bin")
+    home = tmp_path / "kepler"
+    home.mkdir()
+    (home / "card.yaml").write_text("title: test\n")
+    rows = [
+        {"id": "1-t1", "kind": "transit", "period": 3.0, "t0": 1.0, "fate": "seen again"},
+        {"id": "2-t1", "kind": "transit", "period": 4.0, "t0": 1.0, "fate": "chance"},
+    ]
+    (home / "ledger.jsonl").write_text("\n".join(json.dumps(r) for r in rows))
+    assert run.verdicts(home) == 1
+    assert run.verdicts(home) == 0
+    v = json.loads((home / "verdicts.json").read_text())
+    assert v["1-t1"]["text"] == "A pair of stars." and "2-t1" not in v

@@ -4,6 +4,7 @@
     uv run run.py <dataset> [--stars N]   search, then judge and write the ledger
     uv run run.py <dataset> --judge       judge again from what was searched
     uv run run.py <dataset> --show ID     search one slice again and print it
+    uv run run.py <dataset> --verdicts    ask Claude about the candidates seen again
 
 One slice at a time; a stopped run goes on where it stopped. Results go to
 ~/.findings/<dataset>/ (or $FINDINGS_HOME). It refuses to run on a laptop's
@@ -17,6 +18,7 @@ import importlib.util
 import json
 import os
 import shutil
+import subprocess
 import sys
 import time
 from datetime import UTC, datetime
@@ -194,6 +196,70 @@ def judge(name: str, ad, home: Path, n: int) -> dict:
     }
     write_json(home / "trust.json", trust)
     return trust
+
+
+VERDICT = """You judge one candidate from findings, a search for what nobody
+reported in public raw data. Below are the dataset's card (what is known, what
+the scientists looked for and what they threw away) and the candidate as the
+search code measured it. The candidate passed three tests: no fault in the
+telescope, not in the catalogues on the card, stronger than chance; and it
+came back three months later. "curve" is the dip, folded, in parts per million
+below normal: 60 steps over three durations each side.
+
+First look the star up by its KIC number in SIMBAD and the NASA Exoplanet
+Archive (ExoFOP), and in any other catalogue that may name it.
+
+Then answer in at most five short lines of plain text, for a reader of 14:
+what it most likely is (a planet, a pair of stars, a spot on the star, a fault,
+or something else), why, from the numbers and what you found, and the one
+check to do next. Name each source you used. No markdown.
+
+The card:
+{card}
+
+The candidate:
+{cand}
+"""
+
+
+def verdicts(home: Path) -> int:
+    """Claude's verdict on each candidate that came back a quarter later. It
+    sees the card and the numbers from the code, never the raw data. Kept in
+    verdicts.json, so a candidate is asked about once. Needs claude on PATH."""
+    claude = shutil.which("claude")
+    ledger = home / "ledger.jsonl"
+    if not claude or not ledger.exists():
+        return 0
+    path = home / "verdicts.json"
+    old = json.loads(path.read_text()) if path.exists() else {}
+    card = (home / "card.yaml").read_text()
+    new, asked = {}, 0
+    for e in map(json.loads, ledger.read_text().splitlines()):
+        if e["fate"] != "seen again":
+            continue
+        stamp = f"{e['kind']} {e.get('period')} {e.get('t0')}"
+        if old.get(e["id"], {}).get("stamp") == stamp:
+            new[e["id"]] = old[e["id"]]
+            continue
+        cand = {k: v for k, v in e.items() if k not in ("show", "strength")}
+        try:
+            r = subprocess.run(
+                [claude, "-p", "--no-session-persistence", "--allowedTools", "WebSearch,WebFetch"],
+                input=VERDICT.format(card=card, cand=json.dumps(cand, indent=1)),
+                capture_output=True,
+                text=True,
+                timeout=600,
+                check=False,
+            )
+        except subprocess.TimeoutExpired:
+            continue
+        if r.returncode == 0 and r.stdout.strip():
+            new[e["id"]] = {"stamp": stamp, "text": r.stdout.strip()}
+            asked += 1
+    tmp = home / "verdicts.tmp"
+    tmp.write_text(json.dumps(new, indent=1))
+    tmp.replace(path)
+    return asked
 
 
 def save_curve(home: Path, kic: int, curve: dict, quarter: int) -> None:
@@ -405,10 +471,15 @@ def main() -> int:
     ap.add_argument("--stars", type=int, default=1000, help="how many slices (default 1000)")
     ap.add_argument("--judge", action="store_true", help="only judge again")
     ap.add_argument("--show", type=int, help="search one slice again and print it")
+    ap.add_argument("--verdicts", action="store_true", help="ask Claude about the survivors")
     a = ap.parse_args()
     if not (ROOT / "datasets" / a.dataset / "card.yaml").exists():
         print(f"findings: no dataset called {a.dataset}", file=sys.stderr)
         return 2
+    if a.verdicts:
+        # Claude's work runs at Anthropic, so this one is fine on battery.
+        print(f"asked Claude about {verdicts(home_of(a.dataset))} candidates")
+        return 0
     if on_battery():
         print("findings: on battery; plug in, or run it on the server", file=sys.stderr)
         return 3
@@ -426,6 +497,8 @@ def main() -> int:
     print(
         f"found again {t['found_again']} of {t['findable']} known ({share}); " f"fates {t['fates']}"
     )
+    if shutil.which("claude"):
+        print(f"asked Claude about {verdicts(home)} candidates")
     return 0
 
 
