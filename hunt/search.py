@@ -49,6 +49,8 @@ def transits(t: np.ndarray, f: np.ndarray, most: int = 3) -> list[dict]:
     """Repeating dips, strongest first. After each one its points are taken
     out and the search runs again, so a second planet shows."""
     found: list[dict] = []
+    if len(t) < 100:
+        return found
     keep = np.ones(len(t), bool)
     span = float(t.max() - t.min())
     grid = periods(span)
@@ -57,8 +59,10 @@ def transits(t: np.ndarray, f: np.ndarray, most: int = 3) -> list[dict]:
         if len(found) >= most:
             break
         tt, ff = t[keep], f[keep]
+        if len(tt) < 100:
+            break
         s = scatter(ff)
-        if s <= 0 or len(tt) < 100:
+        if s <= 0:
             break
         b = BoxLeastSquares(tt, ff, dy=np.full_like(ff, s))
         r = b.power(grid, DURATIONS, objective="likelihood", oversample=5)
@@ -107,6 +111,14 @@ def in_transit(t: np.ndarray, sig: dict, widen: float = 1.0) -> np.ndarray:
 
 def single(t: np.ndarray, f: np.ndarray) -> dict:
     """The deepest lone dip, measured against the curve's own spread."""
+    if len(t) < 100:
+        return {
+            "snr": 0.0,
+            "t0": 0.0,
+            "duration": SINGLE_DURATIONS[0],
+            "depth_ppm": 0.0,
+            "times": [],
+        }
     s = scatter(f)
     cadence = float(np.median(np.diff(t)))
     best = {"snr": 0.0, "t0": float(t[0]), "duration": SINGLE_DURATIONS[0], "depth_ppm": 0.0}
@@ -192,5 +204,6 @@ def search(t: np.ndarray, f: np.ndarray) -> dict:
         "single": lone,
         "chance_transit": max((x["snr"] for x in transits(tr, up, most=1)), default=0.0),
         "chance_single": single(tr, up)["snr"],
-        "features": features(f[rest]),
+        # A star in a close double can be all dip; then describe the whole curve.
+        "features": features(f[rest] if rest.sum() >= 100 else f),
     }

@@ -195,3 +195,13 @@ def test_lone_spikes_go_and_dips_stay():
     keep = S.despike(f)
     assert not keep[100] and not keep[200]
     assert keep[300:303].all()
+
+
+def test_a_curve_that_is_all_dip_does_not_crash():
+    """A close double star with a 0.5 day period: the found signal covers
+    every point, so nothing is left for the lone-dip search."""
+    t, f = curve(seed=7)
+    f = dip(t, f, 0.5, 500.1, 0.25, 0.01)
+    r = S.search(t, S.flatten(t, f))
+    assert r["single"]["snr"] == 0.0
+    assert S.transits(t[:0], f[:0]) == []
