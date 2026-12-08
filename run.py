@@ -167,7 +167,7 @@ def judge(name: str, ad, home: Path, n: int) -> dict:
         level = level_t if e["kind"] == "transit" else level_s
         e["strength"] = strength(e, level)
         e["show"] = f"uv run run.py {name} --show {e['slice']}"
-    ledger.sort(key=lambda e: (ORDER.index(e["fate"]), -e["strength"]))
+    ledger.sort(key=lambda e: (ORDER.index(e["fate"]), -e["strength"], -(e.get("snr") or 0)))
     # Each star's curve, day by day, for the pictures in the app.
     for kic in {e["slice"] for e in ledger}:
         curve = ad.fetch(home, kic)
@@ -252,10 +252,14 @@ def verdicts(home: Path) -> int:
                 check=False,
             )
         except subprocess.TimeoutExpired:
+            print(f"findings: claude took over 10 minutes on {e['id']}", file=sys.stderr)
             continue
         if r.returncode == 0 and r.stdout.strip():
             new[e["id"]] = {"stamp": stamp, "text": r.stdout.strip()}
             asked += 1
+        else:
+            why = (r.stderr.strip() or f"exit {r.returncode}, no answer").splitlines()[0]
+            print(f"findings: claude gave no verdict on {e['id']}: {why}", file=sys.stderr)
     tmp = home / "verdicts.tmp"
     tmp.write_text(json.dumps(new, indent=1))
     tmp.replace(path)

@@ -590,11 +590,10 @@ fn paint_fold(cv: &mut glow::Canvas, curve: &Curve, c: &Value) {
         let n = bins.len().max(1) as f64;
         let thick = (cv.cell_h() / 7.0).clamp(1.5, 3.5);
         let mut last = None;
+        // A short dip has bins narrower than the spacing of the points, so
+        // empty bins are stepped over, not drawn as breaks.
         for (i, b) in bins.iter().enumerate() {
-            let Some(v) = b.as_f64() else {
-                last = None;
-                continue;
-            };
+            let Some(v) = b.as_f64() else { continue };
             let pt = (xp(-3.0 * d + (i as f64 + 0.5) * 6.0 * d / n), yv(-v));
             if let Some(l) = last {
                 cv.line(l, pt, thick, rgb, 1.0);
