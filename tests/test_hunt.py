@@ -82,13 +82,13 @@ def test_known_matches_harmonics_and_second_eclipse():
 
 def test_fault_kills_flagged_edge_and_crowded_dips():
     gaps = [[-1e9, 500.0], [530.0, 532.0], [590.0, 1e9]]
-    c = {"times": [510.0, 520.0]}
+    c = {"times": [510.0, 520.0], "duration": 0.1}
     assert K.fault(c, [510.1, 520.2], gaps, set()) is not None
-    assert K.fault({"times": [530.3 - 0.4]}, [], gaps, set()) is not None
-    assert K.fault({"times": [532.2]}, [], gaps, set()) is not None
+    assert K.fault({"times": [530.3 - 0.4], "duration": 0.1}, [], gaps, set()) is not None
+    assert K.fault({"times": [532.2], "duration": 0.1}, [], gaps, set()) is not None
     busy = K.busy_slots([[515.0]] * 5 + [[560.0]])
-    assert K.fault({"times": [515.1]}, [], gaps, busy) is not None
-    assert K.fault({"times": [560.0, 570.0]}, [], gaps, busy) is None
+    assert K.fault({"times": [515.1], "duration": 0.1}, [], gaps, busy) is not None
+    assert K.fault({"times": [560.0, 570.0], "duration": 0.1}, [], gaps, busy) is None
 
 
 def test_chance_counts_upside_down_curves():
@@ -205,3 +205,20 @@ def test_a_curve_that_is_all_dip_does_not_crash():
     r = S.search(t, S.flatten(t, f))
     assert r["single"]["snr"] == 0.0
     assert S.transits(t[:0], f[:0]) == []
+
+
+def test_rolling_band_kills_only_dips_that_sit_on_it():
+    gaps = [[-1e9, 500.0], [590.0, 1e9]]
+    c = {"times": [510.0, 520.0, 530.0], "duration": 0.1}
+    assert K.fault(c, [], gaps, set(), band=[510.01, 520.02, 530.0]) is not None
+    assert K.fault(c, [], gaps, set(), band=[510.2, 520.3, 545.0]) is None
+
+
+def test_a_short_flare_does_not_look_like_chance():
+    """A two-point flare, turned upside down, once gave a quiet star a chance
+    level of 88 and would have hidden every lone dip below it."""
+    t, f = curve(seed=8)
+    f[2000:2002] += 0.01
+    r = S.search(t, S.flatten(t, f))
+    assert r["chance_single"] < 10
+    assert r["chance_transit"] < 10

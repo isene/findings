@@ -181,14 +181,18 @@ def slices(home: Path, n: int = 1000, seed: int = 1) -> list[dict]:
 # attitude tweak, safe mode, coarse point, earth point, desaturation, manual
 # exclude, detector anomaly, no data, thruster firing.
 CUT = 1 | 2 | 4 | 8 | 32 | 256 | 16384 | 65536 | 1048576
-# Events that can fake a dip: the cut ones, plus reaction wheel zero
-# crossings, Argabrightening, sudden sensitivity dropouts and rolling bands.
-EVENTS = CUT | 16 | 64 | 1024 | 4096 | 131072 | 262144
+# Spacecraft events: flags set at the same moments on every star (checked on
+# 200 stars of quarter 5). A dip near one is suspect.
+EVENTS = CUT | 16 | 64 | 4096
+# Flags set on one star's own points: impulsive outliers and rolling bands.
+# About 4% of a star's points; only a dip that sits on them is suspect.
+BAND = 1024 | 131072 | 262144
 
 
 def fetch(home: Path, kic: int, quarter: int = 5) -> dict | None:
     """One star's brightness for one quarter, cleaned: times, brightness
-    divided by its median, and the times of flagged events. None when Kepler
+    divided by its median, the times of spacecraft events, and the times
+    of points flagged as doubtful. None when Kepler
     did not watch the star that quarter."""
     k9 = f"{kic:09d}"
     url = CURVE_URL.format(kic4=k9[:4], kic9=k9, stamp=STAMPS[quarter])
@@ -207,8 +211,10 @@ def fetch(home: Path, kic: int, quarter: int = 5) -> dict | None:
     if good.sum() < 100:
         return None
     events = np.unique(np.round(t[seen & ((q & EVENTS) != 0)], 2))
+    band = np.unique(np.round(t[good & ((q & BAND) != 0)], 3))
     return {
         "time": t[good],
         "flux": f[good] / np.median(f[good]),
         "flags": [float(x) for x in events],
+        "band": [float(x) for x in band],
     }

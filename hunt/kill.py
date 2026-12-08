@@ -17,20 +17,27 @@ import numpy as np
 RATIOS = (1.0, 2.0, 0.5, 3.0, 1 / 3)
 
 
-def fault(cand: dict, flags: list[float], gaps: list[tuple], busy: set[int]) -> str | None:
+def fault(
+    cand: dict, flags: list[float], gaps: list[tuple], busy: set[int], band: list[float] = ()
+) -> str | None:
     """A fault in the telescope, not in the star: most dips sit next to a
-    flagged event, at the edge of a gap, or at a time when many stars dip."""
+    spacecraft event, on points flagged as doubtful, at the edge of a gap, or
+    at a time when many stars dip."""
     times = cand["times"]
     if not times:
         return "no dip where there is data"
+    half = cand["duration"] / 2
     near_flag = sum(any(abs(x - g) < 0.25 for g in flags) for x in times)
+    on_band = sum(any(abs(x - g) < half for g in band) for x in times)
     at_edge = sum(
         any(a - 0.5 < x < a + 0.1 or b - 0.1 < x < b + 0.5 for a, b in gaps) for x in times
     )
     shared = sum(slot(x) in busy for x in times)
     n = len(times)
     if near_flag / n > 0.5:
-        return f"{near_flag} of {n} dips next to a flagged event"
+        return f"{near_flag} of {n} dips next to a spacecraft event"
+    if on_band / n > 0.5:
+        return f"{on_band} of {n} dips on points flagged as doubtful"
     if at_edge / n > 0.5:
         return f"{at_edge} of {n} dips at the edge of a gap"
     if shared / n > 0.5:

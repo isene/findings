@@ -61,6 +61,7 @@ def look(curve: dict) -> dict:
         "points": len(t),
         "span": float(t[-1] - t[0]),
         "flags": curve["flags"],
+        "band": curve.get("band", []),
         "gaps": gaps(t),
         **S.search(t, f),
     }
@@ -112,16 +113,18 @@ def judge(name: str, ad, home: Path, n: int) -> dict:
     rows = [r for r in rows if r["slice"] in stars and not r.get("missing")]
     catalogue = ad.known(home)
     near = K.neighbours([stars[r["slice"]] for r in rows], catalogue)
-    noise_t = [r["chance_transit"] for r in rows]
-    noise_s = [r["chance_single"] for r in rows]
+    # Chance is measured on the stars with nothing known on or near them, so a
+    # double star's leftovers do not set the level for everyone.
+    quiet = [r for r in rows if not near[r["slice"]]] or rows
+    noise_t = [r["chance_transit"] for r in quiet]
+    noise_s = [r["chance_single"] for r in quiet]
     # The signal to noise above which chance gives none in this many stars.
     level_t, level_s = max(noise_t), max(noise_s)
-    dips = [
-        [x for s in r["transits"] if s["snr"] >= S.FLOOR for x in s["times"]]
-        + (r["single"]["times"] if r["single"]["snr"] >= S.FLOOR else [])
-        for r in rows
-    ]
-    busy = K.busy_slots(dips)
+    # A glitch in the telescope shows as a lone dip in many stars at once.
+    # Repeating dips are left out: short periods would fill every slot.
+    busy = K.busy_slots(
+        [r["single"]["times"] if r["single"]["snr"] >= S.FLOOR else [] for r in rows]
+    )
 
     ledger: list[dict] = []
     findable: dict[str, dict] = {}
@@ -137,9 +140,11 @@ def judge(name: str, ad, home: Path, n: int) -> dict:
         if r["single"]["snr"] >= S.FLOOR:
             cands.append(dict(r["single"], kind="single", period=None))
         for j, c in enumerate(cands, 1):
-            entry = judge_one(c, r, mine, busy, noise_t if c["kind"] == "transit" else noise_s)
+            noise = noise_t if c["kind"] == "transit" else noise_s
+            entry = judge_one(c, r, mine, busy, noise)
             entry.update(id=f"{kic}-{c['kind'][0]}{j}", dataset=name, slice=kic)
-            strong = K.chance(c["snr"], noise_t) < 1
+            # Found again only if it also beats chance, as a new finding must.
+            strong = chance_why(c, r, noise) is None
             if entry["fate"] == "known" and entry["match"] in findable and strong:
                 found_again.add(entry["match"])
             ledger.append(entry)
@@ -168,6 +173,7 @@ def judge(name: str, ad, home: Path, n: int) -> dict:
         "share": round(len(found_again) / len(findable), 3) if findable else None,
         "by_depth": by_depth(findable, found_again),
         "chance_snr": {"transit": round(level_t, 1), "single": round(level_s, 1)},
+        "chance_stars": len(quiet),
         "fates": {f: sum(e["fate"] == f for e in ledger) for f in ORDER},
         "missed": sorted(set(findable) - found_again),
         "judged": datetime.now(UTC).isoformat(timespec="seconds"),
@@ -193,7 +199,7 @@ def judge_one(c: dict, r: dict, mine: list, busy: set, noise: list) -> dict:
     e = {k: c.get(k) for k in ("kind", "period", "t0", "duration", "depth_ppm", "snr", "curve")}
     e["dips"] = len(c["times"])
     e["match"] = None
-    why = K.fault(c, r["flags"], r["gaps"], busy)
+    why = K.fault(c, r["flags"], r["gaps"], busy, r.get("band", []))
     tests["fault"] = why or "passed"
     if why:
         e.update(fate="fault", why=why, tests=tests)
@@ -205,13 +211,25 @@ def judge_one(c: dict, r: dict, mine: list, busy: set, noise: list) -> dict:
         e.update(fate="known", why=tests["known"], match=k["id"], tests=tests)
         return e
     tests["known"] = "not in the catalogues"
-    n = K.chance(c["snr"], noise)
-    tests["chance"] = f"{n:.0f} of {len(noise)} upside-down curves reach this signal"
-    if n >= 1:
-        e.update(fate="chance", why=tests["chance"], tests=tests)
+    why = chance_why(c, r, noise)
+    tests["chance"] = why or f"stronger than all {len(noise)} upside-down curves"
+    if why:
+        e.update(fate="chance", why=why, tests=tests)
         return e
     e.update(fate="alive", why="", tests=tests)
     return e
+
+
+def chance_why(c: dict, r: dict, noise: list) -> str | None:
+    """Why chance could have made the candidate, or None: the star's own curve
+    turned upside down, or any quiet star's, reaches the same signal."""
+    own = r["chance_transit"] if c["kind"] == "transit" else r["chance_single"]
+    if own >= c["snr"]:
+        return f"this star upside down reaches {own:.1f}"
+    n = K.chance(c["snr"], noise)
+    if n >= 1:
+        return f"{n:.0f} of {len(noise)} quiet stars upside down reach this signal"
+    return None
 
 
 def second_look(e: dict, ad, home: Path, level_t: float, level_s: float) -> None:

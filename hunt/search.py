@@ -183,10 +183,19 @@ def despike(f: np.ndarray) -> np.ndarray:
     return ~((np.abs(z) > 5) & prev & nxt)
 
 
+def bright(f: np.ndarray) -> np.ndarray:
+    """Points far above normal, and the point each side: flares and cosmic
+    rays. They only ever brighten a star, so turned upside down they would
+    make sharp dips that noise alone does not make."""
+    z = (f - np.median(f)) / max(scatter(f), 1e-12)
+    b = z > 5
+    return b | np.roll(b, 1) | np.roll(b, -1)
+
+
 def search(t: np.ndarray, f: np.ndarray) -> dict:
     """Everything the searches find on one flattened curve. The upside-down
-    searches run on what is left after the found dips are taken out, so a
-    deep planet does not make its own star look noisy."""
+    searches run on what is left after the found dips and the bright spikes
+    are taken out, so neither a deep planet nor a flare makes a star look noisy."""
     keep = despike(f)
     t, f = t[keep], f[keep]
     found = transits(t, f)
@@ -198,7 +207,8 @@ def search(t: np.ndarray, f: np.ndarray) -> dict:
     for s in found:
         s["curve"] = folded(t, f, s)
     lone["curve"] = folded(t, f, lone)
-    tr, up = t[rest], 2.0 - f[rest]
+    calm = rest & ~bright(f)
+    tr, up = t[calm], 2.0 - f[calm]
     return {
         "transits": found,
         "single": lone,
