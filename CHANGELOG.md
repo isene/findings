@@ -1,6 +1,8 @@
 # Changelog
 
-## Unreleased
+## 0.3.0 (2026-12-08)
+
+The third Kepler run found 48 of the 79 findable known planets again (61%).
 
 Fixes from the second Kepler run, which found 17 of 378 known planets again:
 - A star that wobbles over hours no longer looks like strong dips: each signal is
@@ -14,6 +16,10 @@ Fixes from the second Kepler run, which found 17 of 378 known planets again:
 New: Claude's verdict on each candidate seen again (`--verdicts`, and after every run
 where `claude` is on PATH). It looks the star up in SIMBAD and the Exoplanet Archive
 and says what it most likely is; the app shows it under the tests.
+
+Also: the folded line of a short lone dip steps over empty bins instead of
+vanishing, the strongest candidates come first within each fate, and a lone-dip
+search on a curve with no spread returns nothing without a warning.
 
 ## 0.2.0 (2026-12-08)
 

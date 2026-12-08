@@ -142,7 +142,7 @@ dependencies = [
 
 [[package]]
 name = "findings"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "fe2o3-crust",
  "fe2o3-glow",
