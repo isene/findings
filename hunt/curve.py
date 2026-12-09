@@ -136,8 +136,12 @@ def same_signal(c: dict, k: dict, any_phase: bool = False) -> bool:
     width = max(c["duration"], k.get("duration") or 0.0, 0.1)
     if p is None:
         # A lone dip: does it fall on a known transit or eclipse? A pair of
-        # stars also dims half way between, when the other star is hidden.
-        half = kp / 2 if not k["kind"].startswith("planet") else None
+        # stars also dims when the other star is hidden: half way between, or
+        # anywhere on an oval orbit, so on its own star any lone dip is its.
+        pair = not k["kind"].startswith("planet")
+        if pair and any_phase:
+            return True
+        half = kp / 2 if pair else None
         return any(
             near_phase(x - kt, kp, width) or (half and near_phase(x - kt - half, kp, width))
             for x in c["times"]

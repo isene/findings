@@ -430,6 +430,12 @@ def test_a_lone_dip_half_way_is_a_second_eclipse():
     pair = {"kind": "double star", "period": 10.0, "t0": 0.0, "duration": 0.1}
     assert C.same_signal(c, pair)
     assert not C.same_signal(c, pair | {"kind": "planet"})
+    # On an oval orbit the second eclipse comes anywhere, so on the pair's own
+    # star a lone dip at any time is the pair's.
+    later = {"period": None, "duration": 0.1, "times": [102.0]}
+    assert not C.same_signal(later, pair)
+    assert C.same_signal(later, pair, any_phase=True)
+    assert not C.same_signal(later, pair | {"kind": "planet"}, any_phase=True)
 
 
 def test_a_slope_after_a_gap_is_no_dip():

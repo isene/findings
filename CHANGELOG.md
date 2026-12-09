@@ -8,6 +8,9 @@
   7 pairs had a partner the search had already thrown out.
 - A lone dip half way between a known double star's eclipses counts as that double star.
 - A lone dip needs flat light on both sides. Light still rising after a gap is a fault.
+- On a known star pair's own star, any lone dip counts as the pair: on an oval orbit the
+  second eclipse comes anywhere. Both pairs left in the 1,000 stars were such eclipses.
+- The verdict step gives Claude only the web tools. With Bash it sometimes ended with no answer.
 
 ## 0.4.0 (2026-12-08)
 

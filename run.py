@@ -232,7 +232,10 @@ def verdicts(home: Path) -> int:
         cand = {k: v for k, v in e.items() if k not in skip}
         try:
             r = subprocess.run(
-                [claude, "-p", "--no-session-persistence", "--allowedTools", "WebSearch,WebFetch"],
+                # Only the web: with Bash it sometimes left a task running and
+                # ended its turn with no answer.
+                [claude, "-p", "--no-session-persistence"]
+                + ["--tools", "WebSearch,WebFetch", "--allowedTools", "WebSearch,WebFetch"],
                 input=VERDICT.format(card=card, cand=json.dumps(cand, indent=1)),
                 capture_output=True,
                 text=True,
