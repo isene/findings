@@ -474,6 +474,19 @@ def test_the_paper_list_sends_few_abstracts():
     assert "could not be fetched" in run.listing(None)
 
 
+def answer_json(paper):
+    """What claude --output-format json prints with a schema."""
+    return json.dumps({"result": "", "structured_output": {"paper": paper, "text": "a planet"}})
+
+
+def test_the_answer_comes_from_the_two_fields():
+    out = json.dumps({"structured_output": {"paper": "NEW", "text": "NEW\nA giant star."}})
+    assert run.answer(out) == ("NEW", "A giant star.")
+    assert run.answer(json.dumps({"result": "KNOWN 2020X\nA planet."}))[0] == "KNOWN 2020X"
+    assert run.answer(json.dumps({"result": ""})) == (None, "")
+    assert run.answer("A pair of stars.") == (None, "A pair of stars.")
+
+
 def fake_claude(tmp_path, monkeypatch, body):
     """A claude on PATH that answers from what the prompt holds."""
     bin_ = tmp_path / "bin"
@@ -485,7 +498,7 @@ def fake_claude(tmp_path, monkeypatch, body):
 
 
 def test_a_paper_that_reports_the_candidate_makes_it_known(tmp_path, monkeypatch):
-    fake_claude(tmp_path, monkeypatch, 'printf "KNOWN 2019AJ....157..218X\\nA planet.\\n"')
+    fake_claude(tmp_path, monkeypatch, "echo '" + answer_json("KNOWN 2019AJ....157..218X") + "'")
     (tmp_path / "card.yaml").write_text("name: test\n")
     alive = {"id": "7-t1", "kind": "transit", "period": 3.5, "t0": 130.0, "slice": 7}
     alive.update(fate="seen again", why="again", strength=2.0, tests={"second": "again"})
@@ -521,7 +534,8 @@ def test_the_paper_check_is_tested_on_known_and_made_up_dips(tmp_path, monkeypat
     fake_claude(
         tmp_path,
         monkeypatch,
-        'case "$prompt" in *\'"period": 10.0,\'*) echo "KNOWN 2014ApJ.1";; *) echo NEW;; esac',
+        f"case \"$prompt\" in *'\"period\": 10.0,'*) echo '{answer_json('KNOWN 2014ApJ.1')}';; "
+        f"*) echo '{answer_json('NEW')}';; esac",
     )
     (tmp_path / "card.yaml").write_text("name: test\n")
     planets = [

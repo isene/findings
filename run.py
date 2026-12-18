@@ -206,10 +206,11 @@ object for something else does not count. Read the list below, and fetch a
 paper (arXiv or ADS) when its abstract is not enough. Then do what the card's
 "verdict" notes say.
 
-Your first line is exactly "KNOWN <the paper's code from the list, or its
-link>" or exactly "NEW". Then at most five short lines of plain text, for a
-reader of 14: what it most likely is, why, from the numbers and what you found,
-and the one check to do next. Name each source you used. No markdown.
+Answer in two fields. "paper" is exactly "KNOWN <the paper's code from the
+list, or its link>" or exactly "NEW". "text" is at most five short lines of
+plain text, for a reader of 14: what it most likely is, why, from the numbers
+and what you found, and the one check to do next. Name each source you used.
+No markdown.
 
 The card:
 {card}
@@ -222,6 +223,18 @@ The papers that name {where}:
 """
 # Abstracts sent with the list; Claude fetches any other paper it needs.
 ABSTRACTS = 30
+# The answer as two fields. Asked for plain text, Claude at a high effort
+# sometimes ended its last turn with thinking only, and the answer was lost.
+SCHEMA = json.dumps(
+    {
+        "type": "object",
+        "properties": {
+            "paper": {"type": "string", "description": "KNOWN <paper> or NEW"},
+            "text": {"type": "string", "description": "at most five short plain lines"},
+        },
+        "required": ["paper", "text"],
+    }
+)
 
 
 def listing(papers: list[dict] | None) -> str:
@@ -252,6 +265,22 @@ def parse(text: str) -> tuple[str | None, str]:
     return None, text.strip()
 
 
+def answer(out: str) -> tuple[str | None, str]:
+    """The paper answer and the text from claude's JSON output; plain text
+    (an older claude, or a stand-in) goes through parse()."""
+    try:
+        d = json.loads(out)
+    except ValueError:
+        return parse(out)
+    f = d.get("structured_output") if isinstance(d, dict) else None
+    if not f:
+        return parse(d.get("result") or "") if isinstance(d, dict) else (None, "")
+    paper = parse(f.get("paper", ""))[0]
+    said, rest = parse(f.get("text", ""))
+    # The text sometimes repeats the answer on its first line.
+    return paper, rest if said else f.get("text", "").strip()
+
+
 def ask(claude: str, card: str, cand: dict, papers: list[dict] | None) -> dict | None:
     """Claude's answer on one candidate, or None when it gave none."""
     prompt = VERDICT.format(
@@ -265,7 +294,8 @@ def ask(claude: str, card: str, cand: dict, papers: list[dict] | None) -> dict |
             # Only the web: with Bash it sometimes left a task running and
             # ended its turn with no answer.
             [claude, "-p", "--no-session-persistence"]
-            + ["--tools", "WebSearch,WebFetch", "--allowedTools", "WebSearch,WebFetch"],
+            + ["--tools", "WebSearch,WebFetch", "--allowedTools", "WebSearch,WebFetch"]
+            + ["--output-format", "json", "--json-schema", SCHEMA],
             input=prompt,
             capture_output=True,
             text=True,
@@ -275,11 +305,11 @@ def ask(claude: str, card: str, cand: dict, papers: list[dict] | None) -> dict |
     except subprocess.TimeoutExpired:
         print(f"findings: claude took over 10 minutes on {cand['id']}", file=sys.stderr)
         return None
-    if r.returncode != 0 or not r.stdout.strip():
+    paper, text = answer(r.stdout) if r.returncode == 0 else (None, "")
+    if not paper and not text:
         why = (r.stderr.strip() or f"exit {r.returncode}, no answer").splitlines()[0]
         print(f"findings: claude gave no answer on {cand['id']}: {why}", file=sys.stderr)
         return None
-    paper, text = parse(r.stdout)
     return {"paper": paper, "text": text, "papers": None if papers is None else len(papers)}
 
 

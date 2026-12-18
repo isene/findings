@@ -5,6 +5,8 @@
 - Is it new? The verdict step now gives Claude the papers that name the star, from SIMBAD
   (no key needed), and Claude's first line is "KNOWN <paper>" or "NEW". A paper that reports
   the candidate makes it known. Answers made while SIMBAD is down are asked again once it is up.
+- Claude answers in two JSON fields. Asked for plain text at a high effort, it sometimes ended
+  with thinking only: all 21 calls of the first look-alike run came back empty.
 - `--lookalike N` tests that check: N known planets with their catalogue entry hidden, and N
   made-up dips on other planet stars. The score goes to trust.json and the app's trust page.
 - New dataset `kepler-years`: quarters 1 to 17 joined, searched for dips that come once or
