@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.5.0 (2026-12-18)
 
 - Is it new? The verdict step now gives Claude the papers that name the star, from SIMBAD
   (no key needed), and Claude's first line is "KNOWN <paper>" or "NEW". A paper that reports
