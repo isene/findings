@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Is it new? The verdict step now gives Claude the papers that name the star, from SIMBAD
+  (no key needed), and Claude's first line is "KNOWN <paper>" or "NEW". A paper that reports
+  the candidate makes it known. Answers made while SIMBAD is down are asked again once it is up.
+- `--lookalike N` tests that check: N known planets with their catalogue entry hidden, and N
+  made-up dips on other planet stars. The score goes to trust.json and the app's trust page.
 - New dataset `kepler-years`: quarters 1 to 17 joined, searched for dips that come once or
   twice in four years (`hunt/lone.py`). The first 200 stars are done.
 - A lone dip's partner must pass the fault and known tests itself. In the first run all

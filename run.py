@@ -5,6 +5,7 @@
     uv run run.py <dataset> --judge       judge again from what was searched
     uv run run.py <dataset> --show ID     search one slice again and print it
     uv run run.py <dataset> --verdicts    ask Claude about the candidates seen again
+    uv run run.py <dataset> --lookalike N test the paper check on N known and N made-up
 
 One slice at a time; a stopped run goes on where it stopped. Results go to
 ~/.findings/<dataset>/ (or $FINDINGS_HOME). It refuses to run on a laptop's
@@ -22,10 +23,12 @@ import importlib
 import importlib.util
 import json
 import os
+import random
 import shutil
 import subprocess
 import sys
 import time
+from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC, datetime
 from pathlib import Path
 
@@ -54,6 +57,10 @@ def adapter(name: str):
 def kind_of(ad):
     """The search module for the adapter's shape of data, such as hunt/curve.py."""
     return importlib.import_module(f"hunt.{ad.KIND}")
+
+
+def read_json(path: Path) -> dict:
+    return json.loads(path.read_text()) if path.exists() else {}
 
 
 def write_json(path: Path, data) -> None:
@@ -145,20 +152,18 @@ def judge(name: str, ad, home: Path, n: int) -> dict:
     for e in ledger:
         if e["fate"] == "alive":
             kind.second_look(e, ad, home, levels, by_slice[e["slice"]])
+    apply_papers(ledger, read_json(home / "verdicts.json"))
     for e in ledger:
         e["strength"] = strength(e, levels.get(e["kind"], 0.0))
         e["show"] = f"uv run run.py {name} --show {e['slice']}"
         e["where"] = ad.NAME.format(e["slice"])
         kind.describe(e, ad)
-    ledger.sort(key=lambda e: (ORDER.index(e["fate"]), -e["strength"], -(e.get("snr") or 0)))
+    sort_ledger(ledger)
     # Each slice's data, for the pictures in the app.
     for sid, entries in by_slice.items():
         kind.pictures(home, ad, sid, entries)
 
-    with (home / "ledger.tmp").open("w") as fh:
-        for e in ledger:
-            fh.write(json.dumps(e) + "\n")
-    (home / "ledger.tmp").rename(home / "ledger.jsonl")
+    write_ledger(home, ledger)
 
     groups = []
     for g in kind.GROUPS:
@@ -181,6 +186,7 @@ def judge(name: str, ad, home: Path, n: int) -> dict:
         "quiet": len(quiet),
         "fates": {f: sum(e["fate"] == f for e in ledger) for f in ORDER},
         "missed": sorted(set(findable) - found_again),
+        "papers": lookalike_score(read_json(home / "lookalike.json")),
         "judged": datetime.now(UTC).isoformat(timespec="seconds"),
     }
     write_json(home / "trust.json", trust)
@@ -189,72 +195,243 @@ def judge(name: str, ad, home: Path, n: int) -> dict:
 
 VERDICT = """You judge one candidate from findings, a search for what nobody
 reported in public raw data. Below are the dataset's card (what is known, what
-the scientists looked for and what they threw away) and the candidate as the
-search code measured it. The candidate passed three tests: no fault in the
-instrument, not among the known findings on the card, stronger than chance;
-and it showed again in a second look.
+the scientists looked for and what they threw away), the candidate as the
+search code measured it, and the papers that name its object. The candidate
+passed three tests: no fault in the instrument, not among the known findings
+on the card, stronger than chance; and it showed again in a second look.
 
-First do what the card's "verdict" notes say: they tell where to look the
-candidate up and what it could be.
+First decide if a paper already reports this candidate: the same signal on the
+same object, at about the same time, period or depth. A paper that names the
+object for something else does not count. Read the list below, and fetch a
+paper (arXiv or ADS) when its abstract is not enough. Then do what the card's
+"verdict" notes say.
 
-Then answer in at most five short lines of plain text, for a reader of 14:
-what it most likely is, why, from the numbers and what you found, and the one
-check to do next. Name each source you used. No markdown.
+Your first line is exactly "KNOWN <the paper's code from the list, or its
+link>" or exactly "NEW". Then at most five short lines of plain text, for a
+reader of 14: what it most likely is, why, from the numbers and what you found,
+and the one check to do next. Name each source you used. No markdown.
 
 The card:
 {card}
 
 The candidate:
 {cand}
+
+The papers that name {where}:
+{papers}
 """
+# Abstracts sent with the list; Claude fetches any other paper it needs.
+ABSTRACTS = 30
 
 
-def verdicts(home: Path) -> int:
-    """Claude's verdict on each candidate seen again. It sees the card and the
-    numbers from the code, never the raw data. Kept in verdicts.json, so a
-    candidate is asked about once. Needs claude on PATH."""
-    claude = shutil.which("claude")
-    ledger = home / "ledger.jsonl"
-    if not claude or not ledger.exists():
-        return 0
-    path = home / "verdicts.json"
-    old = json.loads(path.read_text()) if path.exists() else {}
-    card = (home / "card.yaml").read_text()
-    new, asked = {}, 0
-    for e in map(json.loads, ledger.read_text().splitlines()):
-        if e["fate"] != "seen again":
+def listing(papers: list[dict] | None) -> str:
+    """The paper list as Claude reads it: newest first, abstracts for the
+    papers about a few objects."""
+    if papers is None:
+        return "The list could not be fetched. Search for papers yourself."
+    if not papers:
+        return "None."
+    lines, shown = [], 0
+    for p in papers:
+        lines.append(f"{p['ref']} ({p['year']}, names {p['objects']} objects) {p['title']}")
+        if p.get("abstract") and shown < ABSTRACTS:
+            lines.append("    " + p["abstract"][:800])
+            shown += 1
+    return "\n".join(lines)
+
+
+def parse(text: str) -> tuple[str | None, str]:
+    """("KNOWN <ref>" or "NEW", the rest) from Claude's answer. None when the
+    first line is neither: then the answer counts for nothing."""
+    first, _, rest = text.strip().partition("\n")
+    words = first.strip().strip("*`#").split()
+    if words[:1] == ["NEW"]:
+        return "NEW", rest.strip()
+    if len(words) >= 2 and words[0] == "KNOWN":
+        return f"KNOWN {words[1]}", rest.strip()
+    return None, text.strip()
+
+
+def ask(claude: str, card: str, cand: dict, papers: list[dict] | None) -> dict | None:
+    """Claude's answer on one candidate, or None when it gave none."""
+    prompt = VERDICT.format(
+        card=card,
+        cand=json.dumps(cand, indent=1),
+        where=cand.get("where") or "the object",
+        papers=listing(papers),
+    )
+    try:
+        r = subprocess.run(
+            # Only the web: with Bash it sometimes left a task running and
+            # ended its turn with no answer.
+            [claude, "-p", "--no-session-persistence"]
+            + ["--tools", "WebSearch,WebFetch", "--allowedTools", "WebSearch,WebFetch"],
+            input=prompt,
+            capture_output=True,
+            text=True,
+            timeout=600,
+            check=False,
+        )
+    except subprocess.TimeoutExpired:
+        print(f"findings: claude took over 10 minutes on {cand['id']}", file=sys.stderr)
+        return None
+    if r.returncode != 0 or not r.stdout.strip():
+        why = (r.stderr.strip() or f"exit {r.returncode}, no answer").splitlines()[0]
+        print(f"findings: claude gave no answer on {cand['id']}: {why}", file=sys.stderr)
+        return None
+    paper, text = parse(r.stdout)
+    return {"paper": paper, "text": text, "papers": None if papers is None else len(papers)}
+
+
+def stamp(e: dict) -> str:
+    """What a verdict was given on: a new search that moves the candidate asks again."""
+    return f"{e['kind']} {e.get('period')} {e.get('t0')}"
+
+
+def checked(e: dict) -> bool:
+    """Seen again, or made known by a paper: the candidates the verdict step asks about."""
+    return e["fate"] == "seen again" or "papers" in e.get("tests", {})
+
+
+def apply_papers(ledger: list[dict], said: dict) -> None:
+    """A paper that already reports a candidate makes it known (step 6)."""
+    for e in ledger:
+        v = said.get(e["id"])
+        if not v or v.get("stamp") != stamp(e) or e["fate"] != "seen again":
             continue
-        stamp = f"{e['kind']} {e.get('period')} {e.get('t0')}"
-        if old.get(e["id"], {}).get("stamp") == stamp:
+        n = v.get("papers")
+        if v.get("paper") == "NEW":
+            e.setdefault("tests", {})["papers"] = (
+                f"none of the {n} papers on it reports it" if n is not None else "none found"
+            )
+        elif v.get("paper"):
+            ref = v["paper"].split(maxsplit=1)[1]
+            e.setdefault("tests", {})["papers"] = f"reported in {ref}"
+            e.update(fate="known", why=f"in a paper: {ref}", strength=0.0)
+
+
+def sort_ledger(ledger: list[dict]) -> None:
+    ledger.sort(key=lambda e: (ORDER.index(e["fate"]), -e["strength"], -(e.get("snr") or 0)))
+
+
+def write_ledger(home: Path, ledger: list[dict]) -> None:
+    with (home / "ledger.tmp").open("w") as fh:
+        for e in ledger:
+            fh.write(json.dumps(e) + "\n")
+    (home / "ledger.tmp").rename(home / "ledger.jsonl")
+
+
+def fresh(was: dict | None, now: str, papers: list[dict] | None) -> bool:
+    """An answer can be kept: same candidate, given after the paper check came
+    in (0.5), and not made without the paper list when the list is here now."""
+    if not was or was.get("stamp", now) != now or "paper" not in was:
+        return False
+    return was.get("papers") is not None or papers is None
+
+
+def verdicts(home: Path, ad) -> int:
+    """Claude's verdict on each candidate seen again: first whether a paper
+    already reports it, then what it most likely is. It sees the card, the
+    numbers from the code and the paper list, never the raw data. Kept in
+    verdicts.json, so a candidate is asked about once. Needs claude on PATH."""
+    claude = shutil.which("claude")
+    path = home / "ledger.jsonl"
+    if not claude or not path.exists():
+        return 0
+    old = read_json(home / "verdicts.json")
+    card = (home / "card.yaml").read_text()
+    ledger = [json.loads(ln) for ln in path.read_text().splitlines()]
+    lookup = getattr(ad, "papers", None)
+    new, asked = {}, 0
+    for e in filter(checked, ledger):
+        papers = lookup(home, e["slice"]) if lookup else None
+        if fresh(old.get(e["id"]), stamp(e), papers):
             new[e["id"]] = old[e["id"]]
             continue
         skip = ("show", "strength", "label", "numbers", "sketch", "panels")
         cand = {k: v for k, v in e.items() if k not in skip}
-        try:
-            r = subprocess.run(
-                # Only the web: with Bash it sometimes left a task running and
-                # ended its turn with no answer.
-                [claude, "-p", "--no-session-persistence"]
-                + ["--tools", "WebSearch,WebFetch", "--allowedTools", "WebSearch,WebFetch"],
-                input=VERDICT.format(card=card, cand=json.dumps(cand, indent=1)),
-                capture_output=True,
-                text=True,
-                timeout=600,
-                check=False,
-            )
-        except subprocess.TimeoutExpired:
-            print(f"findings: claude took over 10 minutes on {e['id']}", file=sys.stderr)
-            continue
-        if r.returncode == 0 and r.stdout.strip():
-            new[e["id"]] = {"stamp": stamp, "text": r.stdout.strip()}
+        v = ask(claude, card, cand, papers)
+        if v:
+            new[e["id"]] = dict(v, stamp=stamp(e))
             asked += 1
-        else:
-            why = (r.stderr.strip() or f"exit {r.returncode}, no answer").splitlines()[0]
-            print(f"findings: claude gave no verdict on {e['id']}: {why}", file=sys.stderr)
-    tmp = home / "verdicts.tmp"
-    tmp.write_text(json.dumps(new, indent=1))
-    tmp.replace(path)
+    write_json(home / "verdicts.json", new)
+    before = [e["fate"] for e in ledger]
+    apply_papers(ledger, new)
+    if before != [e["fate"] for e in ledger]:
+        sort_ledger(ledger)
+        write_ledger(home, ledger)
+        trust = read_json(home / "trust.json")
+        if trust:
+            trust["fates"] = {f: sum(e["fate"] == f for e in ledger) for f in ORDER}
+            write_json(home / "trust.json", trust)
     return asked
+
+
+def lookalike(home: Path, ad, n: int) -> dict:
+    """The paper check's own trust number. n known findings are dressed as
+    candidates, with their catalogue entry hidden: the check should find their
+    paper. n made-up dips go on other well-studied objects: the check should
+    call them new. Answers are kept in lookalike.json, so a case is asked once."""
+    claude = shutil.which("claude")
+    kind = kind_of(ad)
+    if not claude or not hasattr(kind, "lookalike"):
+        print("findings: needs claude on PATH and a kind with lookalike()", file=sys.stderr)
+        return {}
+    pool = [k for k in ad.known(home) if k["kind"] in kind.REAL]
+    random.Random(7).shuffle(pool)
+    picked, seen = [], set()
+    for k in pool:
+        if k["slice"] not in seen:
+            seen.add(k["slice"])
+            picked.append(k)
+        if len(picked) == 2 * n:
+            break
+    cases = [(k, False) for k in picked[:n]] + [(k, True) for k in picked[n:]]
+    path = home / "lookalike.json"
+    done = read_json(path)
+    card = (home / "card.yaml").read_text()
+    lookup = getattr(ad, "papers", None)
+
+    def one(case):
+        k, fake = case
+        key = f"{k['slice']} {'made-up' if fake else 'known'}"
+        papers = lookup(home, k["slice"]) if lookup else None
+        if fresh(done.get(key), "", papers):
+            return key, done[key]
+        cand = dict(kind.lookalike(k, fake), id=f"lookalike-{k['slice']}", slice=k["slice"])
+        cand.update(fate="seen again", where=ad.NAME.format(k["slice"]), dataset=home.name)
+        cand["tests"] = {
+            "fault": "passed",
+            "known": "not in the catalogues",
+            "chance": "stronger than chance",
+            "second": "seen again in a second look",
+        }
+        v = ask(claude, card, cand, papers)
+        return key, (dict(v, fake=fake, truth=None if fake else k["id"]) if v else None)
+
+    with ThreadPoolExecutor(4) as pool_:
+        for key, v in pool_.map(one, cases):
+            if v:
+                done[key] = v
+    write_json(path, done)
+    score = lookalike_score(done)
+    trust = read_json(home / "trust.json")
+    if trust:
+        trust["papers"] = score
+        write_json(home / "trust.json", trust)
+    return score
+
+
+def lookalike_score(done: dict) -> dict | None:
+    """{"known": [found, asked], "made_up": [called new, asked]}."""
+    if not done:
+        return None
+    real = [v for v in done.values() if not v["fake"]]
+    fake = [v for v in done.values() if v["fake"]]
+    return {
+        "known": [sum((v["paper"] or "").startswith("KNOWN") for v in real), len(real)],
+        "made_up": [sum(v["paper"] == "NEW" for v in fake), len(fake)],
+    }
 
 
 def odd_ones(name: str, rows: list, related: dict, kind) -> list[dict]:
@@ -322,13 +499,25 @@ def main() -> int:
     ap.add_argument("--judge", action="store_true", help="only judge again")
     ap.add_argument("--show", help="search one slice again and print it")
     ap.add_argument("--verdicts", action="store_true", help="ask Claude about the survivors")
+    ap.add_argument(
+        "--lookalike", type=int, metavar="N", help="test the paper check on N known, N made-up"
+    )
     a = ap.parse_args()
     if not (ROOT / "datasets" / a.dataset / "card.yaml").exists():
         print(f"findings: no dataset called {a.dataset}", file=sys.stderr)
         return 2
-    if a.verdicts:
-        # Claude's work runs at Anthropic, so this one is fine on battery.
-        print(f"asked Claude about {verdicts(home_of(a.dataset))} candidates")
+    if a.verdicts or a.lookalike:
+        # Claude's work runs at Anthropic, so these are fine on battery.
+        home, ad = home_of(a.dataset), adapter(a.dataset)
+        if a.verdicts:
+            print(f"asked Claude about {verdicts(home, ad)} candidates")
+        if a.lookalike:
+            s = lookalike(home, ad, a.lookalike)
+            if s:
+                print(
+                    f"paper check: found {s['known'][0]} of {s['known'][1]} known, called "
+                    f"{s['made_up'][0]} of {s['made_up'][1]} made-up ones new"
+                )
         return 0
     if on_battery():
         print("findings: on battery; plug in, or run it on the server", file=sys.stderr)
@@ -346,7 +535,7 @@ def main() -> int:
     share = f"{t['share']:.0%}" if t["share"] is not None else "none to find"
     print(f"found again {t['found_again']} of {t['findable']} known ({share}); fates {t['fates']}")
     if shutil.which("claude"):
-        print(f"asked Claude about {verdicts(home)} candidates")
+        print(f"asked Claude about {verdicts(home, ad)} candidates")
     return 0
 
 

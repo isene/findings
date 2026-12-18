@@ -26,6 +26,7 @@ NOISE = C.NOISE
 NOISE_ALL = C.NOISE_ALL
 GROUPS_BY = C.GROUPS_BY
 GROUPS = C.GROUPS
+REAL = C.REAL
 # The most dips kept per star.
 MOST = 12
 # A planet on a long orbit passes slowly: up to 18 hours. The curve is
@@ -180,6 +181,11 @@ def second_look(e: dict, ad, home: Path, levels: dict, mates: list[dict]) -> Non
     else:
         e.update(fate="not confirmed", why="the only dip like it in four years")
     e["tests"]["second"] = e["why"]
+
+
+def lookalike(k: dict, fake: bool) -> dict:
+    """One dip of a known planet, or a made-up one between its transits."""
+    return dict(C.lookalike(k, fake), kind="single", period=None, dips=1)
 
 
 def describe(e: dict, ad) -> None:

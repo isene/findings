@@ -31,6 +31,8 @@ uv run run.py kepler            # search, judge, write ~/.findings/kepler/
 uv run run.py kepler --judge    # judge again without searching
 uv run run.py kepler --show KIC # one star again
 uv run run.py kepler --slices 200 # the first 200 stars only
+uv run run.py kepler --verdicts  # Claude on the survivors: in a paper already, or new?
+uv run run.py kepler --lookalike 10 # test that check on 10 known and 10 made-up dips
 uv run pytest
 ```
 

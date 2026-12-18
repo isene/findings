@@ -49,7 +49,7 @@ The second list is where to look first. Unfound things sit in what was thrown aw
    - Is it known? Look it up in the catalogues.
    - Is it chance? Count how many such blips chance alone gives in this many places.
 5. **Drill down.** A second source that shares nothing with the first must show the same thing: another survey, another year, another country's register. Without it the candidate stays "not confirmed".
-6. **Is it new?** Search the papers (ADS for astronomy, PubMed for medicine) for the object or the effect.
+6. **Is it new?** The adapter lists the papers that name the object (SIMBAD for astronomy, with titles and the abstracts of papers on a few objects). Claude reads them with the candidate's numbers and answers "KNOWN <paper>" or "NEW" on the first line; a paper that reports the candidate makes it known. The check has its own trust number: `--lookalike N` hides the catalogue entry of N known findings, puts N made-up dips on other well-studied objects, and counts how many of each the check gets right.
 7. **Ledger.** Each survivor gets one entry: what it is, the numbers, the tests it passed, and a script that shows it again.
 
 A human expert in the field reads the ledger. The system proposes; it never announces.

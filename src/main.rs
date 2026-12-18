@@ -721,7 +721,7 @@ fn detail(app: &App, cols: u16, rows: u16, out: &mut String) -> Vec<Block> {
             lines.extend(numbers(c));
             lines.push(String::new());
             // The tests in the order they ran: cheapest kill first.
-            for k in ["fault", "known", "chance", "second", "outlier"] {
+            for k in ["fault", "known", "chance", "second", "outlier", "papers"] {
                 if let Some(v) = c.get("tests").and_then(|t| t.get(k)).and_then(Value::as_str) {
                     lines.push(format!("{} {v}", style::dim(&format!("{k:<8}"))));
                 }
@@ -930,6 +930,18 @@ fn trust_text(d: &Dataset) -> String {
         }
         o.push('\n');
     }
+    if let Some(p) = t.get("papers").filter(|p| p.is_object()) {
+        let pair = |k: &str| {
+            let a = p.get(k).and_then(Value::as_array);
+            let n = |i: usize| a.and_then(|a| a.get(i)).and_then(Value::as_f64).unwrap_or(0.0);
+            (n(0), n(1))
+        };
+        let ((kf, kn), (mf, mn)) = (pair("known"), pair("made_up"));
+        o.push_str(&format!(
+            "The paper check found the paper for {kf:.0} of {kn:.0} known findings,\n\
+             and called {mf:.0} of {mn:.0} made-up ones new.\n\n"
+        ));
+    }
     if let Some(fates) = t.get("fates") {
         o.push_str("Candidates by fate:\n");
         for k in ["seen again", "not confirmed", "known", "chance", "fault"] {
@@ -956,7 +968,8 @@ fn help_text() -> String {
          A search looked through public raw data for things nobody reported.\n  \
          Each candidate met three kills, cheapest first: a fault in the\n  \
          instrument, a known finding, or chance. The few left get a second\n  \
-         look, then wait here for an expert.\n\n  \
+         look, and Claude reads the papers on each to see if one reports it.\n  \
+         What is left waits here for an expert.\n\n  \
          VIEWS (← →)\n    \
            open      alive: seen again, or not confirmed yet\n    \
            known     explained by a known finding\n    \

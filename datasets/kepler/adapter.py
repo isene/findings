@@ -16,6 +16,7 @@ from pathlib import Path
 
 import numpy as np
 
+from hunt import simbad
 from hunt.sky import neighbours
 
 # The shape of the data: brightness over time, searched by hunt/curve.py.
@@ -131,6 +132,11 @@ def known(home: Path) -> list[dict]:
     for e, (ra, dec) in zip(ebs, radec):
         e["ra"], e["dec"] = ra, dec
     return out + ebs
+
+
+def papers(home: Path, kic: int) -> list[dict] | None:
+    """The papers that name the star, for the question "is it new?"."""
+    return simbad.papers(NAME.format(kic), home / "papers")
 
 
 def galactic_to_radec(glon: list, glat: list) -> list[tuple]:

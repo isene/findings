@@ -27,6 +27,8 @@ GROUPS = ["over 1000 ppm", "300 to 1000 ppm", "under 300 ppm"]
 # Period ratios that count as the same signal: the period itself, twice it,
 # half it, three times and a third.
 RATIOS = (1.0, 2.0, 0.5, 3.0, 1 / 3)
+# The known findings the paper check is tested on: confirmed planets.
+REAL = ("planet",)
 
 
 def gaps(t: np.ndarray) -> list[list[float]]:
@@ -257,6 +259,25 @@ def fmt(v: float) -> str:
         if a >= 1000
         else f"{v:.1f}" if a >= 100 else f"{v:.2f}" if a >= 10 else f"{v:.4f}"
     )
+
+
+def lookalike(k: dict, fake: bool) -> dict:
+    """A known planet's dips as a candidate. Made up: a dip half as deep, at a
+    period no harmonic of the real one, between its transits."""
+    c = {
+        "kind": "transit",
+        "period": k["period"],
+        "t0": k["t0"],
+        "duration": k.get("duration"),
+        "depth_ppm": k.get("depth_ppm"),
+    }
+    if fake and k["period"] and k["t0"] is not None:
+        c.update(
+            period=round(k["period"] * 1.37, 5),
+            t0=round(k["t0"] + 0.31 * k["period"], 4),
+            depth_ppm=round((k.get("depth_ppm") or 400) * 0.5, 1),
+        )
+    return c
 
 
 def describe(e: dict, ad) -> None:

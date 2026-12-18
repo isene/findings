@@ -284,8 +284,8 @@ def test_claude_is_asked_once_about_each_candidate_seen_again(tmp_path, monkeypa
         {"id": "2-t1", "kind": "transit", "period": 4.0, "t0": 1.0, "fate": "chance"},
     ]
     (home / "ledger.jsonl").write_text("\n".join(json.dumps(r) for r in rows))
-    assert run.verdicts(home) == 1
-    assert run.verdicts(home) == 0
+    assert run.verdicts(home, types.SimpleNamespace()) == 1
+    assert run.verdicts(home, types.SimpleNamespace()) == 0
     v = json.loads((home / "verdicts.json").read_text())
     assert v["1-t1"]["text"] == "A pair of stars." and "2-t1" not in v
 
@@ -451,3 +451,98 @@ def test_a_slope_after_a_gap_is_no_dip():
     assert "slope" in L.fault(c | {"curve": slope}, row, ctx)
     edge = [None] * 25 + [3000.0] * 10 + [0.0] * 25
     assert "too little data" in L.fault(c | {"curve": edge}, row, ctx)
+
+
+def test_the_answer_on_papers_is_read_from_the_first_line():
+    assert run.parse("KNOWN 2011ApJ...729...27B\nKepler-10 b.") == (
+        "KNOWN 2011ApJ...729...27B",
+        "Kepler-10 b.",
+    )
+    assert run.parse("**NEW**\nA dip nobody wrote about.")[0] == "NEW"
+    assert run.parse("Most likely a planet.\nNEW")[0] is None
+    assert run.parse("KNOWN\nno paper named")[0] is None
+
+
+def test_the_paper_list_sends_few_abstracts():
+    papers = [
+        {"ref": f"r{i}", "year": 2020, "title": "t", "objects": 3, "abstract": "a"}
+        for i in range(run.ABSTRACTS + 5)
+    ]
+    text = run.listing(papers)
+    assert text.count("\n    a") == run.ABSTRACTS
+    assert "r34" in text
+    assert "could not be fetched" in run.listing(None)
+
+
+def fake_claude(tmp_path, monkeypatch, body):
+    """A claude on PATH that answers from what the prompt holds."""
+    bin_ = tmp_path / "bin"
+    bin_.mkdir()
+    script = bin_ / "claude"
+    script.write_text(f"#!/bin/sh\nprompt=$(cat)\n{body}\n")
+    script.chmod(0o755)
+    monkeypatch.setenv("PATH", f"{bin_}:/usr/bin:/bin")
+
+
+def test_a_paper_that_reports_the_candidate_makes_it_known(tmp_path, monkeypatch):
+    fake_claude(tmp_path, monkeypatch, 'printf "KNOWN 2019AJ....157..218X\\nA planet.\\n"')
+    (tmp_path / "card.yaml").write_text("name: test\n")
+    alive = {"id": "7-t1", "kind": "transit", "period": 3.5, "t0": 130.0, "slice": 7}
+    alive.update(fate="seen again", why="again", strength=2.0, tests={"second": "again"})
+    dead = {"id": "8-t1", "kind": "transit", "period": 2.0, "t0": 131.0, "slice": 8}
+    dead.update(fate="chance", why="weak", strength=0.0, tests={})
+    run.write_ledger(tmp_path, [alive, dead])
+    run.write_json(tmp_path / "trust.json", {"fates": {"seen again": 1}})
+    asked = []
+    ad = types.SimpleNamespace(papers=lambda home, sid: asked.append(sid) or [])
+
+    assert run.verdicts(tmp_path, ad) == 1
+    assert asked == [7]
+    ledger = [json.loads(ln) for ln in (tmp_path / "ledger.jsonl").read_text().splitlines()]
+    e = next(e for e in ledger if e["id"] == "7-t1")
+    assert e["fate"] == "known" and e["why"] == "in a paper: 2019AJ....157..218X"
+    assert e["tests"]["papers"] == "reported in 2019AJ....157..218X"
+    assert json.loads((tmp_path / "trust.json").read_text())["fates"]["known"] == 1
+    # Asked once: a second run keeps the answer and the fate.
+    assert run.verdicts(tmp_path, ad) == 0
+    assert "2019AJ" in (tmp_path / "ledger.jsonl").read_text()
+    # A judge from scratch puts the paper's fate back from verdicts.json.
+    again = dict(alive, tests={"second": "again"})
+    run.apply_papers([again], run.read_json(tmp_path / "verdicts.json"))
+    assert again["fate"] == "known"
+    # A new search that moves the candidate asks again.
+    moved = dict(alive, t0=140.0, tests={})
+    run.apply_papers([moved], run.read_json(tmp_path / "verdicts.json"))
+    assert moved["fate"] == "seen again"
+
+
+def test_the_paper_check_is_tested_on_known_and_made_up_dips(tmp_path, monkeypatch):
+    # This stand-in knows every real planet here has a 10-day period.
+    fake_claude(
+        tmp_path,
+        monkeypatch,
+        'case "$prompt" in *\'"period": 10.0,\'*) echo "KNOWN 2014ApJ.1";; *) echo NEW;; esac',
+    )
+    (tmp_path / "card.yaml").write_text("name: test\n")
+    planets = [
+        {"id": f"K{i}", "slice": i, "kind": "planet", "period": 10.0, "t0": 135.0}
+        for i in range(10)
+    ]
+    planets.append({"id": "EB 1", "slice": 99, "kind": "double star", "period": 1.0, "t0": 0})
+    ad = types.SimpleNamespace(
+        KIND="curve", NAME="KIC {}", known=lambda home: planets, papers=lambda home, sid: []
+    )
+    assert run.lookalike(tmp_path, ad, 3) == {"known": [3, 3], "made_up": [3, 3]}
+    done = run.read_json(tmp_path / "lookalike.json")
+    assert len(done) == 6 and not any(k.startswith("99 ") for k in done)
+    assert run.lookalike_score(done) == {"known": [3, 3], "made_up": [3, 3]}
+
+
+def test_an_answer_made_without_the_paper_list_is_redone_once_it_is_here():
+    old = {"stamp": "s", "paper": "NEW", "papers": None}
+    assert run.fresh(old, "s", None)
+    assert not run.fresh(old, "s", [])
+    assert run.fresh(dict(old, papers=4), "s", [])
+    assert not run.fresh(dict(old, papers=4), "t", [])
+    # A verdict from before the paper check is asked again.
+    assert not run.fresh({"stamp": "s", "text": "a planet"}, "s", None)

@@ -54,6 +54,10 @@ def known(home: Path) -> list[dict]:
     return B.known(base(home))
 
 
+def papers(home: Path, kic: int) -> list[dict] | None:
+    return B.papers(base(home), kic)
+
+
 def related(stars: list[dict], catalogue: list[dict]) -> dict:
     return B.related(stars, catalogue)
 
